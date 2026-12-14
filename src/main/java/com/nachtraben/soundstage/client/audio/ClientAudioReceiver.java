@@ -2,39 +2,49 @@ package com.nachtraben.soundstage.client.audio;
 
 import com.nachtraben.soundstage.core.ArrivalLateness;
 import com.nachtraben.soundstage.core.AudibleClock;
-import com.nachtraben.soundstage.core.AudioDSP;
 import com.nachtraben.soundstage.core.ChannelMode;
+import com.nachtraben.soundstage.core.ConfigurationRender;
 import com.nachtraben.soundstage.core.DeviceClockTimeline;
-import com.nachtraben.soundstage.core.HandedFrameMap;
 import com.nachtraben.soundstage.core.HeardDelays;
-import com.nachtraben.soundstage.core.LevelMeterModel;
-import com.nachtraben.soundstage.core.OpusCodec;
+import com.nachtraben.soundstage.core.EffectsShare;
+import com.nachtraben.soundstage.core.Mastering;
 import com.nachtraben.soundstage.core.PcmRing;
+import com.nachtraben.soundstage.core.PlayedMasters;
+import com.nachtraben.soundstage.core.ReceiverContact;
+import com.nachtraben.soundstage.core.ReceiverNeedles;
+import com.nachtraben.soundstage.core.RingWalk;
+import com.nachtraben.soundstage.core.acoustics.LiveRegions;
+import com.nachtraben.soundstage.core.acoustics.model.Regions;
+import com.nachtraben.soundstage.core.SilenceTally;
+import com.nachtraben.soundstage.core.HeldClock;
 import com.nachtraben.soundstage.core.SmoothedHead;
 import com.nachtraben.soundstage.core.SpeakerAcoustics;
 import com.nachtraben.soundstage.core.SpeakerOutput;
 import com.nachtraben.soundstage.core.StartPhaseGrid;
 import com.nachtraben.soundstage.core.StreamSyncState;
 import com.nachtraben.soundstage.core.SurroundDownmix;
-import com.nachtraben.soundstage.core.TraceBuffer;
-import com.nachtraben.soundstage.core.TubeThermalModel;
+import com.nachtraben.soundstage.core.acoustics.AcousticsPlanner;
+import com.nachtraben.soundstage.core.acoustics.data.AcousticsData;
+import com.nachtraben.soundstage.core.dsp.SpeakerCrossovers;
 import com.nachtraben.soundstage.core.video.AudioTimeline;
 import com.nachtraben.soundstage.network.AudioPacket;
+import com.nachtraben.soundstage.network.SpeakerSettingsS2CPacket;
+import dev.armadeus.armalib.audio.opus.OpusCodec;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
-import org.slf4j.LoggerFactory;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.ShortBuffer;
 import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.Locale;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.LongFunction;
 
 public class ClientAudioReceiver {
 
@@ -42,7 +52,123 @@ public class ClientAudioReceiver {
     public final OpusCodec.Decoder decoder;
 
     public final PcmRing ring = new PcmRing();
+
+    public final Mastering mastering = new Mastering();
+
+    public AudioPacket.Stream stream = AudioPacket.Stream.SERVER;
+    // The item this game fetches itself for this receiver, and how the server says it sounds here; null when the
+    // server sends the sound.
+    public String listening;
+    AudioPacket.ClientMastering listenedMastering;
+    // The speakers the server declared, voiced or not; the renderer animates these.
+    public final Map<BlockPos, ClientSpeaker> speakers = new ConcurrentHashMap<>();
+
+    // The declared speakers that hold a sound-engine voice now.
     public final Map<BlockPos, StreamingSoundInstance> streams = new ConcurrentHashMap<>();
+
+    public ClientSpeaker speaker(BlockPos pos) {
+        return speakers.get(pos);
+    }
+
+    // The declared speakers as an array for the tick's plan, made again only when the set changes.
+    private volatile ClientSpeaker[] declaredSpeakers = new ClientSpeaker[0];
+    private volatile int declaredEdits;
+
+    ClientSpeaker[] declaredSpeakers() {
+        return declaredSpeakers;
+    }
+
+    int declaredEdits() {
+        return declaredEdits;
+    }
+
+    private void declaredChanged() {
+        declaredSpeakers = speakers.values().toArray(new ClientSpeaker[0]);
+        declaredEdits++;
+    }
+
+    // Which declared speakers the voice budget gives a voice, loudest first; set by the main thread's tick.
+    record VoicePlan(List<BlockPos> ordered, Set<BlockPos> targets) {
+        static final VoicePlan NONE = new VoicePlan(List.of(), Set.of());
+    }
+
+    volatile VoicePlan voices = VoicePlan.NONE;
+    // The main thread's: the edits to the declared speakers the last plan saw.
+    int plannedEdits;
+
+    // The receiver's own master gain on LavaPlayer's curve, as the server declared its volume, whatever the stream.
+    // The main thread's planner state for this receiver, kept across ticks.
+    final AcousticsPlanner.Receiver plan = new AcousticsPlanner.Receiver();
+
+    public float masterGain() {
+        return AudioDecoder.masterGain(receiverPos);
+    }
+
+    boolean everyStreamStalled() {
+        if (streams.isEmpty()) return false;
+        for (StreamingSoundInstance stream : streams.values()) {
+            if (stream.isChannelOpen() || stream.isPendingStart()) return false;
+        }
+        return true;
+    }
+
+    // What the server says is linked, with each speaker's kind and trim; under the receiver's lock.
+    void declare(List<BlockPos> linked, List<SpeakerAcoustics> acoustics, List<Integer> volumes) {
+        boolean added = false;
+        for (int i = 0; i < linked.size(); i++) {
+            BlockPos pos = linked.get(i);
+            ClientSpeaker speaker = speakers.get(pos);
+            if (speaker == null) {
+                speaker = new ClientSpeaker(pos, this);
+                speakers.put(pos, speaker);
+                // Read after it is visible, so a settings packet handled meanwhile on the main thread is not missed.
+                speaker.applyDeclared();
+                added = true;
+            }
+            speaker.applyAcoustics(i < acoustics.size() ? acoustics.get(i) : null);
+            speaker.setTrimPercent(i < volumes.size() ? volumes.get(i) : 100);
+        }
+        if (added || speakers.size() != linked.size()) {
+            forgetUndeclared(linked);
+            declaredChanged();
+        }
+    }
+
+    private void forgetUndeclared(List<BlockPos> linked) {
+        for (var it = speakers.values().iterator(); it.hasNext(); ) {
+            ClientSpeaker speaker = it.next();
+            if (linked.contains(speaker.pos())) continue;
+            it.remove();
+            releaseAnimation(speaker.animationKey());
+        }
+    }
+
+    // On the main thread, from the speaker settings, voiced or not.
+    void followDeclared(List<SpeakerSettingsS2CPacket.Speaker> declared) {
+        for (SpeakerSettingsS2CPacket.Speaker settings : declared) {
+            ClientSpeaker speaker = speakers.get(settings.pos());
+            if (speaker != null) speaker.applyDeclared();
+        }
+    }
+
+    // The engine started no stream for this voice: its speaker stays declared, unvoiced, until a slot is released.
+    void withhold(StreamingSoundInstance stream, long slotsReleased) {
+        synchronized (this) {
+            if (!streams.remove(stream.getPos(), stream)) return;
+            forgetDeviceClock(stream);
+            stream.markWithheld();
+            stream.getSpeaker().withhold(slotsReleased);
+        }
+    }
+
+    // A withheld voice the engine opened after all, as when another mod defers the game's start of a sound: it is the
+    // speaker's voice again, unless the speaker has begun another since or the receiver is gone.
+    boolean rejoin(StreamingSoundInstance stream) {
+        synchronized (this) {
+            if (destroyed || speakers.get(stream.getPos()) != stream.getSpeaker()) return false;
+            return streams.putIfAbsent(stream.getPos(), stream) == null;
+        }
+    }
 
     private final AudioTimeline timeline = new AudioTimeline();
 
@@ -50,14 +176,89 @@ public class ClientAudioReceiver {
         return timeline;
     }
 
-    private final Map<SpeakerAnimation.Key, SpeakerAnimation> animations = new ConcurrentHashMap<>();
+    private static final int ANIMATIONS_BEFORE_PRUNE = 16;
 
-    SpeakerAnimation animationFor(SpeakerAnimation.Key key) {
-        return animations.computeIfAbsent(key, k -> new SpeakerAnimation(k.acoustics()));
+    private final Map<SpeakerAnimation.Key, SpeakerAnimation> animations = new ConcurrentHashMap<>();
+    // The sound model the voicing filters and cone filters below were built from.
+    private volatile AcousticsData builtFrom = AcousticsData.current();
+
+    // A new model rebuilds the filters it shapes: each configuration renders and each cone traces afresh.
+    private AcousticsData followModel() {
+        AcousticsData now = AcousticsData.current();
+        if (now != builtFrom) {
+            synchronized (renders) {
+                if (now != builtFrom) {
+                    renders.clear();
+                    for (SpeakerAnimation animation : animations.values()) animation.clear();
+                    animations.clear();
+                    builtFrom = now;
+                }
+            }
+        }
+        return now;
     }
 
-    void releaseAnimation(SpeakerAnimation.Key key) {
-        for (StreamingSoundInstance other : streams.values()) {
+    SpeakerAnimation animationFor(SpeakerAnimation.Key key) {
+        AcousticsData model = followModel();
+        SpeakerAnimation animation = animations.get(key);
+        if (animation != null) return animation;
+        if (animations.size() >= ANIMATIONS_BEFORE_PRUNE) pruneAnimations(key);
+        return animations.computeIfAbsent(key, k -> new SpeakerAnimation(k, model));
+    }
+
+    private void pruneAnimations(SpeakerAnimation.Key keep) {
+        Set<SpeakerAnimation.Key> used = new HashSet<>();
+        used.add(keep);
+        for (ClientSpeaker speaker : speakers.values()) used.add(speaker.animationKey());
+        animations.keySet().retainAll(used);
+    }
+
+    public volatile int crossoverHz = SpeakerCrossovers.DEFAULT_HZ;
+
+    final ConfigurationRender.Frames frames = new ConfigurationRender.Frames() {
+        @Override
+        public byte[] stereo(long sequence) {
+            return ring.get(sequence);
+        }
+
+        @Override
+        public short[] surround(long sequence) {
+            return ring.surround(sequence);
+        }
+
+        @Override
+        public short[] mono(long sequence) {
+            return ring.mono(sequence);
+        }
+    };
+
+    private static final int RENDERS_BEFORE_PRUNE = 16;
+
+    private final Map<ConfigurationRender.Config, ConfigurationRender> renders = new ConcurrentHashMap<>();
+
+    ConfigurationRender renderFor(ConfigurationRender.Config config) {
+        AcousticsData model = followModel();
+        ConfigurationRender render = renders.get(config);
+        if (render != null) return render;
+        if (renders.size() >= RENDERS_BEFORE_PRUNE) pruneRenders();
+        return renders.computeIfAbsent(config, c -> new ConfigurationRender(c, OpusCodec.SAMPLE_RATE, model));
+    }
+
+    private void pruneRenders() {
+        Set<ConfigurationRender.Config> used = new HashSet<>();
+        for (ClientSpeaker speaker : speakers.values()) used.add(speaker.renderConfig());
+        renders.keySet().retainAll(used);
+    }
+
+    void forgetRenders() {
+        renders.clear();
+        for (SpeakerAnimation animation : animations.values()) animation.clear();
+        needles.startOver();
+        masters.clear();
+    }
+
+    private void releaseAnimation(SpeakerAnimation.Key key) {
+        for (ClientSpeaker other : speakers.values()) {
             if (key.equals(other.animationKey())) return;
         }
         SpeakerAnimation dropped = animations.remove(key);
@@ -113,7 +314,7 @@ public class ClientAudioReceiver {
                 || System.nanoTime() - observation.sampledAtNanos() > MIXER_FRESH_NANOS) {
             return NO_OWN_SEQUENCE;
         }
-        double delay = observation.heardDelays().delayAt(groupSequence * HandedFrameMap.FRAME_SAMPLES);
+        double delay = observation.heardDelays().delayAt(groupSequence * AudibleClock.FRAME_SAMPLES);
         if (delay == HeardDelays.UNKNOWN) return NO_OWN_SEQUENCE;
         return Double.isNaN(delay) ? Double.NaN : groupSequence - delay;
     }
@@ -139,129 +340,80 @@ public class ClientAudioReceiver {
                 250_000_000L);
     }
 
-    public double audibleSpreadFrames() {
-        long newest = Long.MIN_VALUE;
-        for (var entry : deviceClockObservations.entrySet()) {
-            DeviceClockObservation observation = entry.getValue();
-            if (streams.get(entry.getKey()) != observation.stream()) continue;
-            if (observation.stream().getDelayFrames() != 0) continue;
-            newest = Math.max(newest, observation.point().deviceClockNanos());
-        }
-        return newest == Long.MIN_VALUE ? -1 : audibleSpreadFrames(newest);
-    }
-
-    public double audibleSpreadFrames(long deviceClockNanos) {
-        double lowest = Double.MAX_VALUE;
-        double highest = -Double.MAX_VALUE;
-        int seen = 0;
-        for (var entry : deviceClockObservations.entrySet()) {
-            DeviceClockObservation observation = entry.getValue();
-            if (streams.get(entry.getKey()) != observation.stream()) continue;
-            if (observation.stream().getDelayFrames() != 0) continue;
-            long age = deviceClockNanos - observation.point().deviceClockNanos();
-            if (age < 0 || age > 250_000_000L) continue;
-            double at = observation.point().groupSample()
-                    + age * (OpusCodec.SAMPLE_RATE / 1_000_000_000.0);
-            lowest = Math.min(lowest, at);
-            highest = Math.max(highest, at);
-            seen++;
-        }
-        return seen < 2 ? -1 : (highest - lowest) / 960.0;
-    }
-
     private final AudibleClock audibleClock = new AudibleClock();
 
     private final AudibleClock.Positions heardPositions = new AudibleClock.Positions();
 
     private static final long MIXER_FRESH_NANOS = 250_000_000L;
 
-    private static final boolean CLOCK_TRACE = Boolean.getBoolean("soundstage.synctrace");
-    private static final long CLOCK_TRACE_INTERVAL_NANOS = 2_000_000_000L;
-    private long lastClockTraceNanos;
 
-    private final TraceBuffer leftLevel = new TraceBuffer(PcmRing.RETAINED_FRAMES);
-    private final TraceBuffer rightLevel = new TraceBuffer(PcmRing.RETAINED_FRAMES);
+    private final ReceiverNeedles needles = new ReceiverNeedles();
+    private final PlayedMasters masters = new PlayedMasters();
+    private final LongFunction<byte[]> ringFrames = ring::get;
 
-    private final LevelMeterModel leftMeter = new LevelMeterModel(OpusCodec.SAMPLE_RATE);
-    private final LevelMeterModel rightMeter = new LevelMeterModel(OpusCodec.SAMPLE_RATE);
+    private LiveRegions live;
+    private RingWalk liveWalk;
+    private long liveAt;
+    private float[] liveLeft;
+    private float[] liveRight;
 
-    private final AudioDSP leftFlat = new AudioDSP(AudioDSP.FilterType.NONE, OpusCodec.SAMPLE_RATE, 1000f, 0.707f);
-    private final AudioDSP rightFlat = new AudioDSP(AudioDSP.FilterType.NONE, OpusCodec.SAMPLE_RATE, 1000f, 0.707f);
-
-    private final TubeThermalModel tubes = new TubeThermalModel();
-
-    private static final float FRAME_SECONDS = 0.02f;
-
-    public void traceOutput(long sequence, byte[] stereoPcm, int speakerCount) {
-        float[] left = leftMeter.trace(
-                SpeakerOutput.render(stereoPcm, ChannelMode.LEFT, leftFlat).asShortBuffer());
-        float[] right = rightMeter.trace(
-                SpeakerOutput.render(stereoPcm, ChannelMode.RIGHT, rightFlat).asShortBuffer());
-        leftLevel.record(sequence, left);
-        rightLevel.record(sequence, right);
-
-        tubes.advance(TubeThermalModel.drive(mean(left), mean(right), speakerCount), FRAME_SECONDS);
+    // The music's level in each region at the heard position, slow and fast, left's regions then right's, in dB against
+    // full scale (negative infinity for silence). Only a watched receiver is asked, so nothing is worked out otherwise.
+    public void liveLevels(Regions regions, double audible, double[] slowDb, double[] fastDb) {
+        long now = System.nanoTime();
+        if (live == null || !live.regions().sameEdges(regions)) {
+            live = new LiveRegions(regions, OpusCodec.SAMPLE_RATE);
+            liveWalk = new RingWalk(LiveRegions.WARMUP_FRAMES);
+            liveAt = now;
+        }
+        boolean fed = false;
+        if (liveWalk.advance(audible)) {
+            if (liveWalk.restart()) live.reset();
+            long last = Long.MIN_VALUE;
+            for (long sequence = liveWalk.from(); sequence <= liveWalk.through(); sequence++) {
+                byte[] stereo = ring.get(sequence);
+                if (stereo == null) continue;
+                liveLeft = SpeakerOutput.side(stereo, false, liveLeft);
+                liveRight = SpeakerOutput.side(stereo, true, liveRight);
+                live.feed(liveLeft, liveRight);
+                last = sequence;
+            }
+            if (last != Long.MIN_VALUE) {
+                liveWalk.done(last);
+                fed = true;
+            }
+        }
+        if (!fed) live.idle(Math.min(1.0, (now - liveAt) / 1e9));
+        liveAt = now;
+        live.channelDb(slowDb, fastDb);
     }
 
-    private static float mean(float[] trace) {
-        if (trace.length == 0) return 0f;
-        float total = 0f;
-        for (float value : trace) total += value;
-        return total / trace.length;
+    public void dropLive() {
+        live = null;
+        liveWalk = null;
     }
 
-    public float tubeGlow() {
-        return tubes.glow();
-    }
-
-    public float tubeRedness() {
-        return tubes.redness();
-    }
-
-    public String meterTraceState() {
-        return leftLevel.size() + " frames, sequences " + leftLevel.lowestSequence()
-                + ".." + leftLevel.highestSequence();
-    }
-
+    // Both needles at the heard position: each call moves them there, or lets them fall while nothing is heard.
     public float sampleLeftLevel(double sequence) {
-        return leftLevel.sample(sequence);
+        needles.show(sequence, syncNanos(), ringFrames);
+        return needles.left();
     }
 
     public float sampleRightLevel(double sequence) {
-        return rightLevel.sample(sequence);
+        needles.show(sequence, syncNanos(), ringFrames);
+        return needles.right();
     }
 
-    public final Map<BlockPos, SpeakerAcoustics>
-            declaredAcoustics = new ConcurrentHashMap<>();
-
-    public final Map<BlockPos, Integer> declaredVolumes =
-            new ConcurrentHashMap<>();
-
-    private final AtomicInteger unfilteredFrames =
-            new AtomicInteger();
-    private final AtomicInteger wrongFilterFrames =
-            new AtomicInteger();
-
-    void recordFilterFrame(boolean unresolved, boolean wrong) {
-        if (unresolved) unfilteredFrames.incrementAndGet();
-        if (wrong) wrongFilterFrames.incrementAndGet();
+    public boolean receiving() {
+        return ReceiverContact.receiving(!ring.isEmpty(), heardNanos, syncNanos());
     }
 
-    void recordWrongFilterFrames(int count) {
-        if (count > 0) wrongFilterFrames.addAndGet(count);
-    }
-
-    public int getUnfilteredFrames() {
-        return unfilteredFrames.get();
-    }
-
-    public int getWrongFilterFrames() {
-        return wrongFilterFrames.get();
-    }
+    public volatile boolean subwooferLinked;
 
     public ClientAudioReceiver(BlockPos pos, OpusCodec.Decoder decoder) {
         this.receiverPos = pos;
         this.decoder = decoder;
+        this.heardNanos = syncNanos();
     }
 
     public long getLowestSequence() {
@@ -302,7 +454,7 @@ public class ClientAudioReceiver {
     private long groupStartSequence(long lowest) {
         long highest = ring.highestSequence();
         if (highest == -1) return lowest;
-        double designedExact = smoothedHead.currentFrameExact(System.nanoTime())
+        double designedExact = smoothedHead.currentFrameExact(syncNanos())
                 - leadFrames + 1;
         long floor = Math.max(lowest, resumeFloorSequence);
         if (!Double.isNaN(designedExact)) {
@@ -317,7 +469,16 @@ public class ClientAudioReceiver {
 
     public volatile long lastPacketNanos = 0L;
 
+    // When the last packet came, on the receivers' clock, and the speakers it named (none for a party box's own sound).
+    public volatile long heardNanos;
+    public volatile List<BlockPos> heardFrom = List.of();
+    // The member table revision whose speakers were last declared here.
+    long declaredRevision = Long.MIN_VALUE;
+    long wantedRevision = Long.MIN_VALUE;
+
     public volatile int leadFrames = StreamSyncState.PREROLL_FRAMES;
+
+    public final SilenceTally silence = new SilenceTally();
 
     public volatile int latenessFrames;
 
@@ -379,20 +540,8 @@ public class ClientAudioReceiver {
         }
         double latencyFrames = device == null ? 0.0 : device.latencyNanos() / AudibleClock.NANOS_PER_FRAME;
         double audible = audibleClock.sample(now, new AudibleClock.Reading(pumped, pumpIsFill,
-                heardPositions.medianSequence(), heardPositions.capSequence(), latencyFrames));
-        if (CLOCK_TRACE && now - lastClockTraceNanos > CLOCK_TRACE_INTERVAL_NANOS && pumped != -1) {
-            lastClockTraceNanos = now;
-            double old = pumped - 8.0;
-            LoggerFactory.getLogger("Soundstage").info(
-                    "SOUNDSTAGE-CLOCK: receiver={} source={} speakers={} audible={} fillMinus8={} ({} frames ahead) "
-                            + "fillLead={} deviceLatencyMs={}",
-                    receiverPos.toShortString(), audibleClock.source(), heardPositions.count(),
-                    String.format(Locale.ROOT, "%.2f", audible),
-                    String.format(Locale.ROOT, "%.2f", old),
-                    audible < 0 ? "n/a" : String.format(Locale.ROOT, "%+.2f", old - audible),
-                    String.format(Locale.ROOT, "%.2f", audibleClock.fillLeadFrames()),
-                    device == null ? "n/a" : String.format(Locale.ROOT, "%.2f", device.latencyNanos() / 1e6));
-        }
+                heardPositions.medianSequence(), heardPositions.capSequence(), latencyFrames),
+                Minecraft.getInstance().isPaused());
         return audible;
     }
 
@@ -407,6 +556,7 @@ public class ClientAudioReceiver {
 
     public static void endRenderFrame() {
         renderFrame++;
+        observePause();
     }
 
     public static long renderFrame() {
@@ -420,8 +570,24 @@ public class ClientAudioReceiver {
     public final SmoothedHead smoothedHead =
             new SmoothedHead();
 
+    private static final HeldClock SYNC_CLOCK = new HeldClock();
+
+    // Read on the game's thread every frame and tick: a pause no packet or sound read fell inside still holds.
+    public static void observePause() {
+        SYNC_CLOCK.observe(System.nanoTime(), Minecraft.getInstance().isPaused());
+    }
+
+    // The receivers' timing stands still while the game is paused, as their sound and their server do.
+    public long syncNanos() {
+        return SYNC_CLOCK.now(System.nanoTime());
+    }
+
+    public long syncMillis() {
+        return syncNanos() / 1_000_000L;
+    }
+
     public long getDesignedPosition() {
-        long line = smoothedHead.currentFrame(System.nanoTime());
+        long line = smoothedHead.currentFrame(syncNanos());
         if (line == -1) return -1;
         long designed = line - leadFrames + 1;
         long lowest = ring.lowestSequence();
@@ -431,22 +597,34 @@ public class ClientAudioReceiver {
         return designed;
     }
 
-    public void addSequence(long sequence, byte[] stereoPcm) {
-        addSequence(sequence, stereoPcm, null);
+    public void addSequence(long sequence, byte[] stereoPcm, short[] surroundPcm, short[] monoPcm) {
+        if (surroundPcm != null) effects.observe(surroundPcm, surroundPcm.length / SurroundDownmix.CHANNELS);
+        else effects.reset();
+        film = surroundPcm != null;
+        smoothedHead.observe(sequence, syncNanos());
+        ring.add(sequence, stereoPcm, surroundPcm, monoPcm);
+        masters.record(sequence, masterGain());
     }
 
-    public void addSequence(long sequence, byte[] stereoPcm, short[] surroundPcm) {
-        smoothedHead.observe(sequence, System.nanoTime());
-        ring.add(sequence, stereoPcm, surroundPcm);
+    // The master gain the sound heard at this position carries, as the scenes are told it.
+    public float masterHeard(double heard) {
+        return masters.at(heard, masterGain());
     }
+
+    // The effects channel's share of the low end, measured as frames are decoded and read by the voice planner.
+    public final EffectsShare effects = new EffectsShare(AcousticsData.current().playback().effectsShareSeconds(),
+            AcousticsData.current().playback().effectsBandHz());
+
+    // Whether the last frame decoded carried a film's six channels, read by the voice planner.
+    public volatile boolean film;
 
     public volatile SurroundDownmix.Layout surroundLayout =
             SurroundDownmix.Layout.NONE;
 
     public void refreshSurroundLayout() {
         EnumSet<ChannelMode> modes = EnumSet.noneOf(ChannelMode.class);
-        for (StreamingSoundInstance stream : streams.values()) {
-            ChannelMode mode = stream.getChannelMode();
+        for (ClientSpeaker speaker : speakers.values()) {
+            ChannelMode mode = speaker.channelMode();
             if (mode != null) modes.add(mode);
         }
         surroundLayout = SurroundDownmix.Layout.of(modes);
@@ -456,6 +634,27 @@ public class ClientAudioReceiver {
     private OpusCodec.Decoder centreDecoder;
     private OpusCodec.Decoder rearDecoder;
 
+    private OpusCodec.Decoder monoDecoder;
+
+    // Sees every packet the stereo decoder sees, in order: Opus decoders carry state from frame to frame.
+    public short[] decodeMono(byte[] packet) {
+        if (monoDecoder == null) monoDecoder = new OpusCodec.Decoder(1);
+        return monoDecoder.decode(packet);
+    }
+
+    public void resetDecoders() {
+        decoder.reset();
+        if (monoDecoder != null) monoDecoder.reset();
+        resetSurround();
+    }
+
+    public void resetSurround() {
+        if (frontDecoder == null) return;
+        frontDecoder.reset();
+        centreDecoder.reset();
+        rearDecoder.reset();
+    }
+
     public short[] decodeSurround(AudioPacket.SurroundBlock block) {
         if (block == null) return null;
         if (frontDecoder == null) {
@@ -463,9 +662,9 @@ public class ClientAudioReceiver {
             centreDecoder = new OpusCodec.Decoder();
             rearDecoder = new OpusCodec.Decoder();
         }
-        byte[] front = frontDecoder.decode(block.flFr());
-        byte[] centre = centreDecoder.decode(block.clfe());
-        byte[] rear = rearDecoder.decode(block.slSr());
+        byte[] front = frontDecoder.decodeLittleEndian(block.flFr());
+        byte[] centre = centreDecoder.decodeLittleEndian(block.clfe());
+        byte[] rear = rearDecoder.decodeLittleEndian(block.slSr());
         if (front == null || centre == null || rear == null
                 || front.length != centre.length || front.length != rear.length) {
             return null;
@@ -491,28 +690,32 @@ public class ClientAudioReceiver {
     public synchronized void destroy() {
         destroyed = true;
         decoder.close();
+        if (monoDecoder != null) monoDecoder.close();
         if (frontDecoder != null) {
             frontDecoder.close();
             centreDecoder.close();
             rearDecoder.close();
         }
         for (StreamingSoundInstance stream : streams.values()) {
-            stream.clearExcursion();
             Minecraft.getInstance().execute(() -> {
                 Minecraft.getInstance().getSoundManager().stop(stream);
             });
         }
         streams.clear();
+        speakers.clear();
+        for (SpeakerAnimation animation : animations.values()) animation.clear();
+        animations.clear();
         deviceClockObservations.clear();
         mixerObservations.clear();
         ring.clear();
+        effects.reset();
         timeline.clear();
         resumeFloorSequence = -1;
         smoothedHead.reset();
         startPhaseGrid.reset();
         audibleClock.reset();
-        leftLevel.clear();
-        rightLevel.clear();
-        tubes.reset();
+        needles.startOver();
+        masters.clear();
+        renders.clear();
     }
 }

@@ -1,24 +1,19 @@
 package com.nachtraben.soundstage.core.video;
 
+import com.nachtraben.soundstage.core.Link;
 import com.sedmelluq.discord.lavaplayer.tools.io.HttpInterface;
-import dev.armadeus.armalib.lavaplayer.shadow.org.apache.http.Header;
-import dev.armadeus.armalib.lavaplayer.shadow.org.apache.http.HttpEntity;
-import dev.armadeus.armalib.lavaplayer.shadow.org.apache.http.client.methods.CloseableHttpResponse;
-import dev.armadeus.armalib.lavaplayer.shadow.org.apache.http.client.methods.HttpGet;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.util.Locale;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 public final class WebMediaFetch {
 
     public static final int MAX_REDIRECTS = 5;
-
-    private static final Pattern CONTENT_RANGE = Pattern.compile("(?i)\\s*bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)\\s*");
+    static final int REDIRECT_BODY_BYTES = 16 * 1024;
 
     private WebMediaFetch() {}
 
@@ -33,162 +28,98 @@ public final class WebMediaFetch {
 
         InputStream stream();
 
+        default Validators validators() {
+            return null;
+        }
+
+        // A header of the answer, by a name in any case; null when it has none or the body is not an HTTP answer.
+        default String header(String name) {
+            return null;
+        }
+
         @Override
         void close();
     }
 
+    public record Validators(URI url, long total, String etag, String lastModified) {}
+
+    // The one origin check every fetch makes: scheme, host and port in the form fetched (Link).
+    public static boolean sameOrigin(URI a, URI b) {
+        if (a == null || b == null) return false;
+        Link one = Link.parse(a.toString());
+        return one != null && one.sameOrigin(Link.parse(b.toString()));
+    }
+
+    // A host as origins compare it: lower case, an IPv6 address without its brackets; empty when there is none.
+    public static String host(String host) {
+        if (host == null) return "";
+        String bare = host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
+        return bare.toLowerCase(Locale.ROOT);
+    }
+
+    // An address the server can read one way (Link), the only kind it fetches.
     public static boolean isFetchable(URI url) {
-        if (url == null || !url.isAbsolute() || url.isOpaque()) return false;
-        String scheme = url.getScheme().toLowerCase(Locale.ROOT);
-        return (scheme.equals("http") || scheme.equals("https")) && url.getHost() != null
-                && !url.getHost().isEmpty() && url.getRawUserInfo() == null;
+        return url != null && Link.parse(url.toString()) != null;
     }
 
-    public static Body open(Supplier<HttpInterface> client, URI url, long from) throws IOException {
-        HttpInterface http = client.get();
-        try {
-            Body body = open(http, url, from);
-            return new Owning(body, http);
-        } catch (IOException | RuntimeException e) {
-            closeQuietly(http);
-            throw e;
+    public static final class NotModified extends IOException {
+        public NotModified() {
+            super("the server answered 304");
         }
     }
 
-    private static Body open(HttpInterface http, URI url, long from) throws IOException {
-        URI at = url;
-        for (int hop = 0; ; hop++) {
-            if (!isFetchable(at)) {
-                throw new IOException("refused to fetch a URL that is not http or https"
-                        + (hop == 0 ? "" : " (redirect " + hop + ")"));
-            }
-            HttpGet get = new HttpGet(at);
-            get.setHeader("Range", "bytes=" + Math.max(0, from) + "-");
-            get.setHeader("Accept-Encoding", "identity");
-            CloseableHttpResponse response = http.execute(get);
-            int status = response.getStatusLine().getStatusCode();
-            if (status >= 300 && status < 400 && status != 304) {
-                Header location = response.getFirstHeader("Location");
-                closeQuietly(response);
-                if (location == null) throw new IOException("a redirect with nowhere to go");
-                if (hop >= MAX_REDIRECTS) throw new IOException("more than " + MAX_REDIRECTS + " redirects");
-                try {
-                    at = at.resolve(location.getValue().strip());
-                } catch (IllegalArgumentException e) {
-                    throw new IOException("a redirect to something that is not a URL", e);
-                }
-                continue;
-            }
-            if (status != 200 && status != 206) {
-                closeQuietly(response);
-                throw new IOException("the server answered " + status);
-            }
-            return body(response, status, from);
+    public static final class Status extends IOException {
+        private final int status;
+
+        public Status(int status) {
+            super("the server answered " + status);
+            this.status = status;
+        }
+
+        public int status() {
+            return status;
         }
     }
 
-    private static Body body(CloseableHttpResponse response, int status, long from) throws IOException {
-        HttpEntity entity = response.getEntity();
-        if (entity == null) {
-            closeQuietly(response);
-            throw new IOException("the server answered with no body");
-        }
-        long length = entity.getContentLength();
-        long start = 0;
-        long total = status == 200 ? length : -1;
-        boolean ranged = false;
-        if (status == 206) {
-            Header range = response.getFirstHeader("Content-Range");
-            Matcher matcher = range == null ? null : CONTENT_RANGE.matcher(range.getValue());
-            if (matcher == null || !matcher.matches()) {
-                closeQuietly(response);
-                throw new IOException("a partial answer that does not say which part");
-            }
-            start = Long.parseLong(matcher.group(1));
-            long end = Long.parseLong(matcher.group(2));
-            total = matcher.group(3).equals("*") ? -1 : Long.parseLong(matcher.group(3));
-            if (length < 0) length = end - start + 1;
-            ranged = true;
-        }
-        if (ranged && start != Math.max(0, from)) {
-            closeQuietly(response);
-            throw new IOException("the server answered a different range than was asked for");
-        }
-        InputStream stream = entity.getContent();
-        long bodyStart = start;
-        long bodyLength = length;
-        long bodyTotal = total;
-        boolean bodyRanged = ranged;
-        return new Body() {
-            @Override
-            public long start() {
-                return bodyStart;
-            }
-
-            @Override
-            public long length() {
-                return bodyLength;
-            }
-
-            @Override
-            public long total() {
-                return bodyTotal;
-            }
-
-            @Override
-            public boolean ranged() {
-                return bodyRanged;
-            }
-
-            @Override
-            public InputStream stream() {
-                return stream;
-            }
-
-            @Override
-            public void close() {
-                closeQuietly(response);
-            }
-        };
-    }
-
-    private record Owning(Body body, HttpInterface http) implements Body {
-        @Override
-        public long start() {
-            return body.start();
-        }
-
-        @Override
-        public long length() {
-            return body.length();
-        }
-
-        @Override
-        public long total() {
-            return body.total();
-        }
-
-        @Override
-        public boolean ranged() {
-            return body.ranged();
-        }
-
-        @Override
-        public InputStream stream() {
-            return body.stream();
-        }
-
-        @Override
-        public void close() {
-            body.close();
-            closeQuietly(http);
+    // An address the source's rules refuse to fetch: not http(s), or outside its hosts or the server's lists.
+    public static final class Refused extends IOException {
+        public Refused(String message) {
+            super(message);
         }
     }
 
-    private static void closeQuietly(AutoCloseable closeable) {
-        try {
-            closeable.close();
-        } catch (Exception ignored) {
+    // A place a host that answers only whole files cannot be read on to within a reader's bounds.
+    public static final class Unreachable extends IOException {
+        public Unreachable(String message) {
+            super(message);
         }
+    }
+
+    // A host that answers a later part's request with the whole file, to a caller that takes the part or nothing.
+    public static final class NoRanges extends IOException {
+        public NoRanges() {
+            super("the host does not answer parts of a file");
+        }
+    }
+
+    // A redirect handed back unfollowed, with the address it leads to.
+    public static final class Moved extends IOException {
+        private final URI location;
+
+        public Moved(URI location) {
+            super("the server redirected the request");
+            this.location = location;
+        }
+
+        public URI location() {
+            return location;
+        }
+    }
+
+    // YouTube's bytes `from` to `to` inclusive, or to the end when `to` is negative, through its source's own client.
+    public static Body open(Supplier<HttpInterface> client, URI url, long from, long to, Predicate<URI> allowed,
+                            RangedReader.Whole whole) throws IOException {
+        return new RangedReader(new LavaTransport(client), url, RangedReader.Ask.NONE, allowed)
+                .open(from, to, whole);
     }
 }

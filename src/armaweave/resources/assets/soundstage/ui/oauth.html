@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="fonts.css">
+    <link rel="stylesheet" href="theme.css">
+    <link rel="stylesheet" href="speaker.css">
+    <link rel="stylesheet" href="canvas.css">
+</head>
+<body>
+<div class="screen">
+    <div class="panel speaker oauth" role="dialog" aria-label="{$t.gui.soundstage.oauth.title}">
+        <header>
+            <img src="icon:lock" alt="">
+            <span class="title">{$t.gui.soundstage.oauth.title}</span>
+            <span class="grow"></span>
+            <button class="icon" onclick="close" title="{$t.gui.soundstage.receiver.close}" aria-label="{$t.gui.soundstage.receiver.close}"><img src="icon:close" alt=""></button>
+        </header>
+        <div class="body">
+            <p class="dim">{$t.gui.soundstage.oauth.instructions}</p>
+            <h3>{$t.gui.soundstage.oauth.url}</h3>
+            <p class="oauth-address">{address}</p>
+            <h3>{$t.gui.soundstage.oauth.code}</h3>
+            <p class="oauth-code">{code}</p>
+            <p class="hint oauth-status" if="status">{status}</p>
+        </div>
+        <footer>
+            <span class="grow"></span>
+            <button class="pill" onclick="copyCode">{$t.gui.soundstage.oauth.copy_code}</button>
+            <button class="pill primary" onclick="openPage">{$t.gui.soundstage.oauth.open_browser}</button>
+        </footer>
+    </div>
+</div>
+</body>
+</html>

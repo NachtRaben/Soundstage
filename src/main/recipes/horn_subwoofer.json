@@ -1,0 +1,20 @@
+{
+  "unlock": "soundstage:stage_subwoofer",
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "L": "minecraft:stripped_dark_oak_log",
+    "I": "minecraft:iron_ingot",
+    "N": "minecraft:note_block",
+    "S": "soundstage:stage_subwoofer"
+  },
+  "pattern": [
+    "LNL",
+    "ISI",
+    "L L"
+  ],
+  "result": {
+    "count": 1,
+    "id": "soundstage:horn_subwoofer"
+  }
+}

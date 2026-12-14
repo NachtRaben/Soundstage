@@ -7,10 +7,7 @@ public record SpeakerId(int x, int y, int z) {
     private static final long MASK_XZ = (1L << BITS_XZ) - 1L;
     private static final long MASK_Y = (1L << BITS_Y) - 1L;
 
-    public static SpeakerId of(int x, int y, int z) {
-        return new SpeakerId(x, y, z);
-    }
-
+    // 26 bits of x, 12 of y and 26 of z, packed as BlockPos.asLong packs them.
     public long asLong() {
         return ((long) x & MASK_XZ) << (BITS_Y + BITS_XZ)
                 | ((long) y & MASK_Y)

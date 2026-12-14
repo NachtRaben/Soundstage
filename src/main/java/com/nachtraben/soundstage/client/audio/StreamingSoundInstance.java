@@ -1,12 +1,11 @@
 package com.nachtraben.soundstage.client.audio;
 
 import com.nachtraben.soundstage.SoundstageInit;
-import com.nachtraben.soundstage.block.speaker.AbstractSpeakerBlock;
-import com.nachtraben.soundstage.block.speaker.SpeakerBlockEntity;
-import com.nachtraben.soundstage.core.AudioDSP;
+import com.nachtraben.soundstage.audio.PortableAudio;
 import com.nachtraben.soundstage.core.ChannelMode;
 import com.nachtraben.soundstage.core.SpeakerAcoustics;
-import com.nachtraben.soundstage.core.StreamRenderGate;
+import com.nachtraben.soundstage.core.acoustics.BandEq;
+import com.nachtraben.soundstage.core.acoustics.VoiceProperties;
 import dev.armadeus.armalib.audio.client.StreamSoundInstance;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
@@ -17,21 +16,16 @@ import net.minecraft.client.sounds.SoundBufferLibrary;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.client.sounds.WeighedSoundEvents;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.valueproviders.ConstantFloat;
-import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.NotNull;
 import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Method;
-import java.nio.ShortBuffer;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Supplier;
 
 public class StreamingSoundInstance extends StreamSoundInstance {
 
@@ -39,15 +33,17 @@ public class StreamingSoundInstance extends StreamSoundInstance {
     private final BlockPos pos;
     @Getter
     private final BlockPos receiverPos;
-    private final AudioDSP dsp;
+
+    static final SoundInstance.Attenuation SPEAKER_ATTENUATION = SoundInstance.Attenuation.LINEAR;
 
     private static final Method BRIDGE_FACTORY = resolveBridgeFactory();
 
+    // Reached by name only: a LinkageError means Resonance is absent, which is the normal case.
     private static Method resolveBridgeFactory() {
         try {
             Class<?> bridge = Class.forName(
                     "com.nachtraben.soundstage.client.audio.resonance.ResonanceStreamingSoundInstance");
-            return bridge.getMethod("create", BlockPos.class, ClientAudioReceiver.class, SpeakerAcoustics.class);
+            return bridge.getMethod("create", ClientSpeaker.class, ClientAudioReceiver.class);
         } catch (LinkageError | ReflectiveOperationException e) {
             LoggerFactory.getLogger("Soundstage").info(
                     "Resonance's directional-sound bridge is unavailable ({}); "
@@ -56,72 +52,83 @@ public class StreamingSoundInstance extends StreamSoundInstance {
         }
     }
 
-    public static StreamingSoundInstance create(BlockPos pos, ClientAudioReceiver receiver,
-                                                SpeakerAcoustics initialAcoustics) {
+    public static StreamingSoundInstance create(ClientSpeaker speaker, ClientAudioReceiver receiver) {
         Method factory = BRIDGE_FACTORY;
         if (factory != null) {
             try {
-                return (StreamingSoundInstance) factory.invoke(null, pos, receiver, initialAcoustics);
+                return (StreamingSoundInstance) factory.invoke(null, speaker, receiver);
             } catch (LinkageError | ReflectiveOperationException e) {
                 LoggerFactory.getLogger("Soundstage").warn(
                         "Resonance's directional-sound bridge failed to build a stream; "
                                 + "falling back to a plain stream", e);
             }
         }
-        return initialize(new StreamingSoundInstance(pos, receiver.receiverPos), receiver, initialAcoustics);
+        return initialize(new StreamingSoundInstance(speaker.pos(), receiver.receiverPos), speaker, receiver);
     }
 
     protected static StreamingSoundInstance initialize(
-            StreamingSoundInstance stream, ClientAudioReceiver receiver, SpeakerAcoustics initialAcoustics) {
+            StreamingSoundInstance stream, ClientSpeaker speaker, ClientAudioReceiver receiver) {
         stream.owner = receiver;
-        stream.applyAcoustics(initialAcoustics);
+        stream.speaker = speaker;
+        stream.lastPacketTime = receiver.syncMillis();
         return stream;
+    }
+
+    // One sound id per speaker position.
+    static String soundPath(BlockPos pos) {
+        return "live_stream_" + pos.getX() + "_" + pos.getY() + "_" + pos.getZ();
     }
 
     protected StreamingSoundInstance(BlockPos pos, BlockPos receiverPos) {
         super(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(SoundstageInit.MODID,
-                "live_stream_" + pos.getX() + "_" + pos.getY() + "_" + pos.getZ())), SoundSource.RECORDS,
-                SoundInstance.createUnseededRandom());
+                soundPath(pos))), SoundSource.RECORDS, SoundInstance.createUnseededRandom());
         this.pos = pos;
         this.receiverPos = receiverPos;
-        this.x = pos.getX() + 0.5;
-        this.y = pos.getY() + 0.5;
-        this.z = pos.getZ() + 0.5;
+        AudioDecoder.Carrier initialCarrier = PortableAudio.isVirtualPos(pos) ? AudioDecoder.carrier(pos) : null;
+        if (initialCarrier != null) {
+            this.x = initialCarrier.x();
+            this.y = initialCarrier.y();
+            this.z = initialCarrier.z();
+        } else {
+            this.x = pos.getX() + 0.5;
+            this.y = pos.getY() + 0.5;
+            this.z = pos.getZ() + 0.5;
+        }
         this.looping = false;
         this.delay = 0;
         this.volume = 1.0f;
-        this.attenuation = SoundInstance.Attenuation.LINEAR;
-
-        this.dsp = new AudioDSP(AudioDSP.FilterType.NONE, 48000f, 1000f, 0.707f);
+        this.attenuation = SPEAKER_ATTENUATION;
     }
 
     private volatile ClientAudioReceiver owner;
+    private static final float MIN_GAIN = 1.0e-4f;
 
-    private void applyAcoustics(SpeakerAcoustics declared) {
-        if (declared == null || (resolvedBlockType && declared == this.acoustics)) return;
-        this.acoustics = declared;
-        this.dsp.setType(declared.getFilterType(), declared.getFilterFrequency(), 0.707f);
-        this.resolvedBlockType = true;
+    // What this voice plays, its channel, delay, kind and trim; the voice adds where and when the engine plays it.
+    @Getter
+    private volatile ClientSpeaker speaker;
+
+    // The source's own properties, planned each tick and written by the sound thread when they change.
+    private final VoiceProperties properties = new VoiceProperties();
+
+    public VoiceProperties properties() {
+        return properties;
     }
 
-    private int currentRange() {
-        if (Minecraft.getInstance().level != null) {
-            BlockEntity be =
-                    Minecraft.getInstance().level.getBlockEntity(pos);
-            if (be instanceof SpeakerBlockEntity speaker) {
-                return speaker.getRange();
-            }
-        }
-        return SpeakerBlockEntity.DEFAULT_RANGE;
+    // Whether this voice writes its source's cone: not where another mod shapes the sound's direction itself.
+    public boolean ownsCone() {
+        return true;
     }
 
-    private volatile int resolvedRange =
-            SpeakerBlockEntity.DEFAULT_RANGE;
+    // The game's own falloff until the first write replaces it, so it reaches as far as the speaker does.
+    private int attenuationBlocks() {
+        double reach = speaker.plan.reachBlocks;
+        return reach > 0.0 ? (int) Math.ceil(reach) : AudioDecoder.reachCap(receiverPos);
+    }
 
     @Override
     public @NotNull WeighedSoundEvents resolve(@NotNull SoundManager soundManager) {
         ResourceLocation soundLoc = ResourceLocation.fromNamespaceAndPath(SoundstageInit.MODID, "live_stream");
-        this.resolvedRange = currentRange();
+        int attenuation = attenuationBlocks();
         this.sound = new Sound(
             //? if >=1.21 {
             soundLoc,
@@ -134,7 +141,7 @@ public class StreamingSoundInstance extends StreamSoundInstance {
             Sound.Type.SOUND_EVENT,
             true,
             false,
-            resolvedRange
+            attenuation
         );
 
         WeighedSoundEvents events = new WeighedSoundEvents(soundLoc, null);
@@ -144,6 +151,13 @@ public class StreamingSoundInstance extends StreamSoundInstance {
 
     @Getter
     private volatile boolean isPendingStart = true;
+
+    //? if >=1.21.11 {
+    /*@Override
+    public boolean canStartSilent() {
+        return true;
+    }
+    *///?}
 
     private volatile boolean channelOpen;
 
@@ -167,106 +181,65 @@ public class StreamingSoundInstance extends StreamSoundInstance {
     protected @NotNull CompletableFuture<AudioStream> openStream(@NotNull SoundBufferLibrary soundBuffers,
             @NotNull Sound sound, boolean looping) {
         isPendingStart = false;
+        if (withheld && !owner.rejoin(this)) {
+            // Its speaker has another voice: this one ends on its first read instead of doubling the sound.
+            refused = true;
+            stop();
+            return CompletableFuture.completedFuture(new JitterAudioStream(this));
+        }
+        withheld = false;
         channelOpen = true;
+        speaker.voiced();
         jitterStream = new JitterAudioStream(this);
         return CompletableFuture.completedFuture(jitterStream);
+    }
+
+    private volatile boolean withheld;
+
+    @Getter
+    private volatile boolean refused;
+
+    void markWithheld() {
+        withheld = true;
     }
 
     @Getter @lombok.Setter
     private volatile long startAnchorSequence = -1;
 
     @Getter
-    private volatile long lastPacketTime = System.currentTimeMillis();
+    private volatile long lastPacketTime;
 
-    public void notifyPacketReceived() {
-        lastPacketTime = System.currentTimeMillis();
+    public void notifyPacketReceived(long syncMillis) {
+        lastPacketTime = syncMillis;
     }
 
-    private volatile boolean resolvedBlockType = false;
-
-    @Getter
-    private volatile SpeakerAcoustics acoustics = SpeakerAcoustics.MAIN;
-
-    @Getter
-    private volatile ChannelMode channelMode =
-            ChannelMode.MONO;
-
-    @Getter
-    private volatile int delayFrames = 0;
-
-    private volatile int volumePercent = 100;
-
-    public float getSpeakerGain() {
-        ClientAudioReceiver receiver = owner;
-        Integer declared = receiver == null ? null : receiver.declaredVolumes.get(pos);
-        int percent = declared != null ? declared : volumePercent;
-        return Math.max(0, Math.min(100, percent)) / 100.0f;
+    public SpeakerAcoustics getAcoustics() {
+        SpeakerAcoustics acoustics = speaker.acoustics();
+        return acoustics != null ? acoustics : SpeakerAcoustics.MAIN;
     }
 
-    private volatile SpeakerAnimation ownAnimation;
-
-    public SpeakerAnimation.Key animationKey() {
-        return new SpeakerAnimation.Key(channelMode, acoustics, getSpeakerGain());
+    public ChannelMode getChannelMode() {
+        return speaker.channelMode();
     }
 
-    private SpeakerAnimation animation() {
-        ClientAudioReceiver receiver = owner;
-        if (receiver != null) {
-            return receiver.animationFor(animationKey());
-        }
-        SpeakerAnimation own = ownAnimation;
-        if (own == null) {
-            synchronized (this) {
-                own = ownAnimation;
-                if (own == null) {
-                    own = new SpeakerAnimation(acoustics);
-                    ownAnimation = own;
-                }
-            }
-        }
-        return own;
+    public int getDelayFrames() {
+        return speaker.delayFrames();
     }
 
-    public void clearExcursion() {
-        SpeakerAnimation own = ownAnimation;
-        if (own != null) own.clear();
-        ClientAudioReceiver receiver = owner;
-        if (receiver != null) receiver.releaseAnimation(animationKey());
+    float airMetres() {
+        return speaker.plannedAirMetres();
     }
 
-    void traceFrame(long sequence, ShortBuffer mono, float sampleRate) {
-        animation().trace(sequence, mono, sampleRate);
+    BandEq.Target eqTarget() {
+        return speaker.plannedEq();
     }
 
-    private double ownTimeline(double groupSequence) {
-        JitterAudioStream stream = getJitterStream();
-        if (stream != null) {
-            ClientAudioReceiver receiver = AudioDecoder.getReceiver(receiverPos);
-            double own = receiver == null ? ClientAudioReceiver.NO_OWN_SEQUENCE
-                    : receiver.ownSequenceAt(this, groupSequence);
-            if (own != ClientAudioReceiver.NO_OWN_SEQUENCE) return own;
-        }
-        int realised = stream != null ? stream.getRealisedDelayFrames() : delayFrames;
-        return groupSequence - realised;
+    float excessGain() {
+        return speaker.plannedExcessGain();
     }
 
-    public boolean playsContentAt(double sequence) {
-        return !Double.isNaN(ownTimeline(sequence));
-    }
-
-    public float sampleExcursion(double sequence) {
-        double own = ownTimeline(sequence);
-        return Double.isNaN(own) ? 0f : animation().sampleExcursion(own);
-    }
-
-    public float sampleLevel(double sequence) {
-        double own = ownTimeline(sequence);
-        return Double.isNaN(own) ? 0f : animation().sampleLevel(own);
-    }
-
-    public float peakLevel(double sequence, int framesBack) {
-        double own = ownTimeline(sequence);
-        return Double.isNaN(own) ? 0f : animation().peakLevel(own, framesBack);
+    float[] renderedAt(long sequence) {
+        return speaker.renderedAt(sequence);
     }
 
     public record FacingVector(double x, double y, double z) {
@@ -274,166 +247,65 @@ public class StreamingSoundInstance extends StreamSoundInstance {
     }
 
     private volatile FacingVector facing = FacingVector.DEFAULT;
+    private volatile boolean carriedInPocket = false;
 
     protected FacingVector facingSnapshot() {
         return facing;
     }
 
-    public double getFacingX() {
-        return facing.x();
+    protected boolean isCarriedInPocket() {
+        return carriedInPocket;
     }
-
-    public double getFacingY() {
-        return facing.y();
-    }
-
-    public double getFacingZ() {
-        return facing.z();
-    }
-
-    private void resolveAcoustics() {
-        if (resolvedBlockType || Minecraft.getInstance().level == null) {
-            return;
-        }
-
-        if (tryDeclaredAcoustics()) {
-            return;
-        }
-
-        BlockState state =
-                Minecraft.getInstance().level.getBlockState(pos);
-        if (state.isAir()) {
-            return;
-        }
-
-        String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
-        this.acoustics = SpeakerAcoustics.forBlockPath(path);
-        this.dsp.setType(acoustics.getFilterType(), acoustics.getFilterFrequency(), 0.707f);
-        this.resolvedBlockType = true;
-    }
-
-    private boolean tryDeclaredAcoustics() {
-        ClientAudioReceiver receiver = owner;
-        if (receiver == null) {
-            return resolvedBlockType;
-        }
-        SpeakerAcoustics declared = receiver.declaredAcoustics.get(pos);
-        if (declared == null) {
-            return resolvedBlockType;
-        }
-        applyAcoustics(declared);
-        return true;
-    }
-
-    private final StreamRenderGate renderGate = new StreamRenderGate();
-
-    boolean traceVirtualFrame(Runnable renderer) {
-        return renderGate.renderVirtual(renderer);
-    }
-
-    <T> T renderAudioFrame(Supplier<T> renderer) {
-        return renderGate.renderAudio(renderer);
-    }
-
-    public boolean isPumped() {
-        return renderGate.isAudioOwned();
-    }
-
-    private volatile SpeakerAcoustics blockTruth;
-    private final Object filterAuditLock = new Object();
-    private final int[] framesBeforeBlockTruth = new int[SpeakerAcoustics.values().length];
-
-    private final AtomicInteger wrongFilterFrames =
-            new AtomicInteger();
-
-    public int getWrongFilterFrames() { return wrongFilterFrames.get(); }
-
-    public AudioDSP getDsp() {
-        boolean resolved = tryDeclaredAcoustics();
-        boolean wrong = false;
-        synchronized (filterAuditLock) {
-            if (resolved && blockTruth == null) {
-                framesBeforeBlockTruth[acoustics.ordinal()]++;
-            } else if (blockTruth != null && acoustics != blockTruth) {
-                wrong = true;
-            }
-        }
-        if (wrong) {
-            wrongFilterFrames.incrementAndGet();
-        }
-        if (!resolved) {
-            unfilteredFrames.incrementAndGet();
-        }
-        ClientAudioReceiver receiver = owner;
-        if (receiver != null) receiver.recordFilterFrame(!resolved, wrong);
-        return dsp;
-    }
-
-    private final AtomicInteger unfilteredFrames =
-            new AtomicInteger();
-
-    public int getUnfilteredFrames() { return unfilteredFrames.get(); }
 
     @Override
     public void tick() {
-        if (Minecraft.getInstance().level == null) {
+        Level level = Minecraft.getInstance().level;
+        if (level == null) {
             return;
         }
-        BlockState state =
-                Minecraft.getInstance().level.getBlockState(pos);
-
-        if (blockTruth == null && !state.isAir()) {
-            SpeakerAcoustics observed = SpeakerAcoustics.forBlockPath(net.minecraft.core.registries
-                    .BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath());
-            int earlierWrong = 0;
-            synchronized (filterAuditLock) {
-                if (blockTruth == null) {
-                    blockTruth = observed;
-                    for (SpeakerAcoustics candidate : SpeakerAcoustics.values()) {
-                        int frames = framesBeforeBlockTruth[candidate.ordinal()];
-                        framesBeforeBlockTruth[candidate.ordinal()] = 0;
-                        if (candidate != observed) earlierWrong += frames;
-                    }
-                }
-            }
-            if (earlierWrong > 0) {
-                wrongFilterFrames.addAndGet(earlierWrong);
-                ClientAudioReceiver receiver = owner;
-                if (receiver != null) receiver.recordWrongFilterFrames(earlierWrong);
-            }
-        }
-        if (state.isAir()) {
-            return;
-        }
-
-        resolveAcoustics();
-
-        BlockEntity be =
-                Minecraft.getInstance().level.getBlockEntity(pos);
-        if (!(be instanceof SpeakerBlockEntity speaker)) {
-            return;
-        }
-
-        this.channelMode = speaker.getChannelMode();
-        this.delayFrames = speaker.getDelayFrames();
-        this.volumePercent = speaker.getVolumePercent();
-
-        if (speaker.getRange() != resolvedRange) {
-            this.needsRestart = true;
-        }
-
-        int rotation16 = state.getValue(AbstractSpeakerBlock.ROTATION);
-        float baseYaw = rotation16 * 360f / 16f;
-        float yaw = baseYaw - speaker.getYawOffset();
-        float pitch = speaker.getPitch();
-
-        float yawRad = (float) Math.toRadians(yaw);
-        float pitchRad = (float) Math.toRadians(pitch);
-        double cosPitch = Math.cos(pitchRad);
-
-        this.facing = new FacingVector(
-                -Math.sin(yawRad) * cosPitch,
-                Math.sin(pitchRad),
-                -Math.cos(yawRad) * cosPitch);
+        followDeclared();
     }
+
+    // The main thread, also just before the engine starts the stream: its first reads take the speaker's channel and
+    // delay, which the speaker settings carry and the audio packets do not.
+    public void followDeclared() {
+        speaker.applyDeclared();
+        if (properties.offer(speaker.plannedProperties()) == VoiceProperties.Offer.RESTART) needsRestart = true;
+        // The engine stops a voice whose volume reaches 0 on some versions, so the source keeps a floor; a voice that
+        // has faded is silent all the same, as its stream writes zeros.
+        this.volume = Math.max(MIN_GAIN, speaker.plannedVolume());
+        if (followCarrier()) return;
+        this.x = speaker.soundX();
+        this.y = speaker.soundY();
+        this.z = speaker.soundZ();
+        this.carriedInPocket = false;
+        FacingVector held = facing;
+        float dx = speaker.dirX(), dy = speaker.dirY(), dz = speaker.dirZ();
+        if (held.x() != dx || held.y() != dy || held.z() != dz) this.facing = new FacingVector(dx, dy, dz);
+    }
+
+    private float facingYaw = Float.NaN;
+
+    private boolean followCarrier() {
+        if (!PortableAudio.isVirtualPos(pos)) return false;
+        AudioDecoder.Carrier carrier = AudioDecoder.carrier(pos);
+        if (carrier == null) return true;
+        double cx = carrier.x();
+        double cy = carrier.y();
+        double cz = carrier.z();
+        float yaw = carrier.yaw();
+        boolean held = carrier.heldInHand();
+        speaker.applyAcoustics(SpeakerAcoustics.PORTABLE_MINI);
+        this.x = cx;
+        this.y = cy;
+        this.z = cz;
+        this.carriedInPocket = !held;
+        if (yaw != facingYaw) {
+            facingYaw = yaw;
+            float yawRad = (float) Math.toRadians(yaw);
+            this.facing = new FacingVector(-Math.sin(yawRad), 0.0, Math.cos(yawRad));
+        }
+        return true;
+    }
+
 }

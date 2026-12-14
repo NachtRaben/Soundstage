@@ -4,8 +4,6 @@ public final class PictureStepMemory {
 
     public static final long KEEP_NANOS = 10L * 60 * 1_000_000_000L;
 
-    public static final int NO_PICTURE = -1;
-
     private int height;
     private long steppedNanos;
 

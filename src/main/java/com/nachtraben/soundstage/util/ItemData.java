@@ -7,6 +7,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 
+import java.util.UUID;
+
 public final class ItemData {
     private ItemData() {
     }
@@ -25,7 +27,7 @@ public final class ItemData {
     }
 
     public static void setSettings(ItemStack stack, SpeakerSettings settings) {
-        stack.set(com.nachtraben.soundstage.registry.ModComponents.SPEAKER_SETTINGS.get(), settings);
+        stack.set(com.nachtraben.soundstage.registry.ModComponents.SPEAKER_SETTINGS.get(), settings.forItem());
     }
 
     public static net.minecraft.core.GlobalPos remoteLink(ItemStack stack) {
@@ -34,6 +36,18 @@ public final class ItemData {
 
     public static void setRemoteLink(ItemStack stack, net.minecraft.core.GlobalPos link) {
         stack.set(com.nachtraben.soundstage.registry.ModComponents.REMOTE_LINK.get(), link);
+    }
+
+    public static UUID portableSession(ItemStack stack) {
+        return stack.get(com.nachtraben.soundstage.registry.ModComponents.PORTABLE_SESSION.get());
+    }
+
+    public static boolean hasPortableSession(ItemStack stack, UUID id) {
+        return id.equals(stack.get(com.nachtraben.soundstage.registry.ModComponents.PORTABLE_SESSION.get()));
+    }
+
+    public static void setPortableSession(ItemStack stack, UUID id) {
+        stack.set(com.nachtraben.soundstage.registry.ModComponents.PORTABLE_SESSION.get(), id);
     }
 
     public static BlockState blockState(ItemStack stack, BlockState base) {
@@ -75,7 +89,7 @@ public final class ItemData {
     }
 
     public static void setSettings(ItemStack stack, SpeakerSettings settings) {
-        write(stack, "settings", SpeakerSettings.CODEC, settings);
+        write(stack, "settings", SpeakerSettings.CODEC, settings.forItem());
     }
 
     public static net.minecraft.core.GlobalPos remoteLink(ItemStack stack) {
@@ -84,6 +98,25 @@ public final class ItemData {
 
     public static void setRemoteLink(ItemStack stack, net.minecraft.core.GlobalPos link) {
         write(stack, "remote", net.minecraft.core.GlobalPos.CODEC, link);
+    }
+
+    public static UUID portableSession(ItemStack stack) {
+        CompoundTag root = stack.getTagElement(ROOT);
+        return root != null && root.hasUUID("portable") ? root.getUUID("portable") : null;
+    }
+
+    // Compared as the four stored ints, so a tick's inventory scan decodes nothing.
+    public static boolean hasPortableSession(ItemStack stack, UUID id) {
+        CompoundTag root = stack.getTagElement(ROOT);
+        if (root == null) return false;
+        int[] ints = root.getIntArray("portable");
+        return ints.length == 4
+                && ((long) ints[0] << 32 | ints[1] & 0xFFFFFFFFL) == id.getMostSignificantBits()
+                && ((long) ints[2] << 32 | ints[3] & 0xFFFFFFFFL) == id.getLeastSignificantBits();
+    }
+
+    public static void setPortableSession(ItemStack stack, UUID id) {
+        stack.getOrCreateTagElement(ROOT).putUUID("portable", id);
     }
 
     public static BlockState blockState(ItemStack stack, BlockState base) {

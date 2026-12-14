@@ -1,54 +1,69 @@
 package com.nachtraben.soundstage.core;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.ShortBuffer;
-
 public final class SpeakerOutput {
 
-    private static final int BYTES_PER_STEREO_SAMPLE = 4;
+    public static final int BYTES_PER_STEREO_SAMPLE = 4;
 
     private SpeakerOutput() {
     }
 
-    public static ByteBuffer render(byte[] stereoPcm, ChannelMode mode, AudioDSP dsp) {
-        return render(stereoPcm, mode, dsp, 1.0f);
+    public static float[] renderMono(byte[] stereoPcm, short[] surround, SurroundDownmix.Layout layout,
+                                     ChannelMode mode, RenderState state) {
+        return renderMono(stereoPcm, surround, null, layout, mode, state);
     }
 
-    public static ByteBuffer render(byte[] stereoPcm, ChannelMode mode, AudioDSP dsp, float gain) {
-        return render(stereoPcm, null, SurroundDownmix.Layout.NONE, mode, dsp, gain);
-    }
-
-    public static ByteBuffer render(byte[] stereoPcm, short[] surround, SurroundDownmix.Layout layout,
-                                    ChannelMode mode, AudioDSP dsp, float gain) {
+    public static float[] renderMono(byte[] stereoPcm, short[] surround, short[] mid, SurroundDownmix.Layout layout,
+                                     ChannelMode mode, RenderState state) {
         int samples = stereoPcm.length / BYTES_PER_STEREO_SAMPLE;
-        ShortBuffer stereo = ByteBuffer.wrap(stereoPcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+        double[] work = state.scratch(samples);
+        mixInto(work, samples, stereoPcm, surround, mid, layout, mode);
+        state.dsp().process(work, samples);
+        return toFloat(work, samples);
+    }
 
-        ByteBuffer mono = ByteBuffer.allocate(samples * 2);
-        mono.order(ByteOrder.LITTLE_ENDIAN);
-        ShortBuffer monoShorts = mono.asShortBuffer();
+    // Unlimited and unrounded: a sum over full scale is left to the game's own output limiter.
+    private static float[] toFloat(double[] work, int samples) {
+        float[] out = new float[samples];
+        for (int i = 0; i < samples; i++) out[i] = (float) (work[i] / PcmHandoff.STEPS_PER_UNIT);
+        return out;
+    }
 
+    // One side of the stereo frame as it is, with no filter or limiter; reuses the array when its length fits.
+    public static float[] side(byte[] stereoPcm, boolean right, float[] reuse) {
+        int samples = stereoPcm.length / BYTES_PER_STEREO_SAMPLE;
+        float[] out = reuse != null && reuse.length == samples ? reuse : new float[samples];
+        for (int i = 0; i < samples; i++) {
+            out[i] = littleEndian(stereoPcm, i * 2 + (right ? 1 : 0)) / PcmHandoff.STEPS_PER_UNIT;
+        }
+        return out;
+    }
+
+    private static short littleEndian(byte[] pcm, int index) {
+        return (short) ((pcm[index * 2 + 1] << 8) | (pcm[index * 2] & 0xFF));
+    }
+
+    private static void mixInto(double[] work, int samples, byte[] stereoPcm, short[] surround, short[] mid,
+                                SurroundDownmix.Layout layout, ChannelMode mode) {
         if (surround != null && surround.length >= samples * SurroundDownmix.CHANNELS) {
             for (int i = 0; i < samples; i++) {
-                monoShorts.put(i, SurroundDownmix.sample(surround, i * SurroundDownmix.CHANNELS, mode, layout));
+                work[i] = SurroundDownmix.mix(surround, i * SurroundDownmix.CHANNELS, mode, layout);
+            }
+            return;
+        }
+        if (mid != null && mid.length >= samples) {
+            for (int i = 0; i < samples; i++) {
+                work[i] = ChannelDownmix.mix(littleEndian(stereoPcm, i * 2), littleEndian(stereoPcm, i * 2 + 1),
+                        mid[i], mode);
             }
         } else {
             for (int i = 0; i < samples; i++) {
-                monoShorts.put(i, ChannelDownmix.sample(
-                        stereo.get(i * 2), stereo.get(i * 2 + 1), mode));
+                work[i] = ChannelDownmix.mix(littleEndian(stereoPcm, i * 2), littleEndian(stereoPcm, i * 2 + 1),
+                        mode);
             }
         }
+    }
 
-        dsp.process(mono);
-
-        float safeGain = Float.isFinite(gain) ? Math.max(0.0f, Math.min(1.0f, gain)) : 1.0f;
-        if (safeGain != 1.0f) {
-            ShortBuffer output = mono.asShortBuffer();
-            for (int i = 0; i < output.capacity(); i++) {
-                output.put(i, (short) Math.round(output.get(i) * safeGain));
-            }
-        }
-        mono.position(0);
-        return mono;
+    public static float safeGain(float gain) {
+        return Float.isFinite(gain) ? Math.max(0.0f, Math.min(1.0f, gain)) : 0.0f;
     }
 }

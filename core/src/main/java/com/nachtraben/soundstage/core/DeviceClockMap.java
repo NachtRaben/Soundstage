@@ -4,7 +4,7 @@ public final class DeviceClockMap {
 
     public static final long WINDOW_NANOS = 1_000_000_000L;
 
-    public static final long MAX_LATENCY_NANOS = PcmRing.MAX_OUTPUT_LATENCY_FRAMES * 20_000_000L;
+    public static final long MAX_LATENCY_NANOS = PcmRing.MAX_OUTPUT_LATENCY_FRAMES * AudibleClock.FRAME_NANOS;
 
     public static final long UNKNOWN = Long.MIN_VALUE;
 
@@ -15,6 +15,7 @@ public final class DeviceClockMap {
     private long lastClockNanos = Long.MIN_VALUE;
     private long latencyNanos;
 
+    // Keeps the maxima of the last second: the envelope of a clock that only moves when the mixer runs.
     public void offer(long clockNanos, long latencyNanos, long sampledAtNanos) {
         if (clockNanos < lastClockNanos) reset();
         lastClockNanos = clockNanos;

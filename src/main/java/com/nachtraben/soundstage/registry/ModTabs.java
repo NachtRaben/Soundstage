@@ -1,5 +1,6 @@
 package com.nachtraben.soundstage.registry;
 
+import com.nachtraben.soundstage.block.speaker.SpeakerKind;
 import com.nachtraben.soundstage.SoundstageInit;
 import dev.armadeus.armalib.platform.registry.CreativeTabs;
 import dev.armadeus.armalib.platform.registry.Registrar;
@@ -16,7 +17,7 @@ public class ModTabs {
     public static final RegistryEntry<CreativeModeTab> SOUNDSTAGE_TAB = TABS.register("soundstage_tab", () ->
         CreativeTabs.create(
             Component.translatable("itemGroup.soundstage.soundstage_tab"),
-            () -> new ItemStack(ModItems.SPEAKER_ITEM.get())
+            () -> new ItemStack(ModItems.speaker(SpeakerKind.MAIN).get())
         )
     );
 

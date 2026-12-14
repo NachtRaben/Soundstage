@@ -1,13 +1,16 @@
 package com.nachtraben.soundstage.audio.media;
 
 import com.nachtraben.soundstage.core.video.CueTrack;
-import com.nachtraben.soundstage.core.video.PictureSize;
+import com.nachtraben.soundstage.core.video.ModuleFeed;
 import com.nachtraben.soundstage.core.video.YoutubeAudioTracks;
 import com.nachtraben.soundstage.core.video.YoutubeCaptions;
+import com.nachtraben.soundstage.core.video.YoutubeFiles;
 import com.nachtraben.soundstage.core.video.YoutubeStreams;
+import com.nachtraben.soundstage.core.video.PictureRoom;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrackInfo;
 import dev.lavalink.youtube.YoutubeAudioSourceManager;
+import dev.lavalink.youtube.YoutubeSourceOptions;
 import dev.lavalink.youtube.clients.skeleton.Client;
 import dev.lavalink.youtube.track.YoutubeAudioTrack;
 import org.slf4j.Logger;
@@ -23,21 +26,13 @@ public final class YoutubeVideoSourceManager extends YoutubeAudioSourceManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("Soundstage");
 
     interface Streaming {
-        boolean ffmpegAvailable() throws InterruptedException;
 
+        // Chosen within the room's codecs and bandwidth (null keeps the plain choice), in the track's language.
         YoutubeStreams.Streams resolve(YoutubeAudioSourceManager source, String videoId, int targetHeight,
-                                       Object userData) throws IOException;
+                                       boolean surround, YoutubeAudioTracks.Track track, PictureRoom room)
+                throws IOException;
 
-        default YoutubeStreams.Streams resolve(YoutubeAudioSourceManager source, String videoId, int targetHeight,
-                                               Object userData, boolean surround) throws IOException {
-            return resolve(source, videoId, targetHeight, userData);
-        }
-
-        Ffmpeg.Transcode start(YoutubeStreams.Streams streams, String name, long startMillis,
-                               PictureSize.Copy picture) throws IOException;
-
-        default List<YoutubeAudioTracks.Track> audioTracks(
-                YoutubeAudioSourceManager source, String videoId, Object userData) {
+        default List<YoutubeAudioTracks.Track> audioTracks(YoutubeAudioSourceManager source, String videoId) {
             return List.of();
         }
 
@@ -52,24 +47,16 @@ public final class YoutubeVideoSourceManager extends YoutubeAudioSourceManager {
             };
         }
 
-        default YoutubeStreams.Streams resolve(YoutubeAudioSourceManager source, String videoId, int targetHeight,
-                                               Object userData, boolean surround,
-                                               YoutubeAudioTracks.Track track)
-                throws IOException {
-            if (track == null) return resolve(source, videoId, targetHeight, userData, surround);
-            throw new IOException("this source of streams cannot choose an audio track");
-        }
-
-        default YoutubeStreams.Streams resolveSound(YoutubeAudioSourceManager source, String videoId, Object userData,
-                                                    boolean surround,
-                                                    YoutubeAudioTracks.Track track)
+        default YoutubeStreams.Streams resolveSound(YoutubeAudioSourceManager source, String videoId,
+                                                    boolean surround, YoutubeAudioTracks.Track track)
                 throws IOException {
             throw new IOException("this source of streams has no sound-only copies");
         }
 
-        default Ffmpeg.Transcode startSound(YoutubeStreams.Streams streams, String name, long startMillis)
-                throws IOException {
-            throw new IOException("this source of streams has no sound-only copies");
+        // The picture as it is and the sound, or the sound alone, read here by the media module.
+        default CopyRun startModule(YoutubeFiles files, String name, boolean picture) {
+            return new ModuleRun((startMillis, stopped) -> ModuleFeed.open(
+                    picture ? files.video().source() : null, files.audio().source(), startMillis, stopped), name);
         }
 
         default CueTrack captions(YoutubeAudioSourceManager source, YoutubeCaptions.Track track, String videoId) {
@@ -78,33 +65,10 @@ public final class YoutubeVideoSourceManager extends YoutubeAudioSourceManager {
     }
 
     private static final Streaming REAL = new Streaming() {
-        @Override
-        public boolean ffmpegAvailable() throws InterruptedException {
-            return Ffmpeg.available();
-        }
 
         @Override
-        public YoutubeStreams.Streams resolve(YoutubeAudioSourceManager source, String videoId, int targetHeight,
-                                              Object userData) throws IOException {
-            return YoutubeStreams.resolve(source, videoId, targetHeight, userData);
-        }
-
-        @Override
-        public YoutubeStreams.Streams resolve(YoutubeAudioSourceManager source, String videoId, int targetHeight,
-                                              Object userData, boolean surround) throws IOException {
-            return YoutubeStreams.resolve(source, videoId, targetHeight, userData, surround);
-        }
-
-        @Override
-        public Ffmpeg.Transcode start(YoutubeStreams.Streams streams, String name, long startMillis,
-                                      PictureSize.Copy picture) throws IOException {
-            return Ffmpeg.transcode(streams, name, startMillis, picture);
-        }
-
-        @Override
-        public List<YoutubeAudioTracks.Track> audioTracks(
-                YoutubeAudioSourceManager source, String videoId, Object userData) {
-            return YoutubeStreams.audioTracks(source, videoId, userData);
+        public List<YoutubeAudioTracks.Track> audioTracks(YoutubeAudioSourceManager source, String videoId) {
+            return YoutubeStreams.audioTracks(source, videoId);
         }
 
         @Override
@@ -120,36 +84,30 @@ public final class YoutubeVideoSourceManager extends YoutubeAudioSourceManager {
         }
 
         @Override
+        public YoutubeStreams.Streams resolveSound(YoutubeAudioSourceManager source, String videoId,
+                                                   boolean surround, YoutubeAudioTracks.Track track)
+                throws IOException {
+            return YoutubeStreams.resolveSound(source, videoId, surround, track);
+        }
+
+        @Override
         public YoutubeStreams.Streams resolve(YoutubeAudioSourceManager source, String videoId, int targetHeight,
-                                              Object userData, boolean surround,
-                                              YoutubeAudioTracks.Track track)
+                                              boolean surround, YoutubeAudioTracks.Track track, PictureRoom room)
                 throws IOException {
-            return YoutubeStreams.resolve(source, videoId, targetHeight, userData, surround, track);
-        }
-
-        @Override
-        public YoutubeStreams.Streams resolveSound(YoutubeAudioSourceManager source, String videoId, Object userData,
-                                                   boolean surround,
-                                                   YoutubeAudioTracks.Track track)
-                throws IOException {
-            return YoutubeStreams.resolveSound(source, videoId, userData, surround, track);
-        }
-
-        @Override
-        public Ffmpeg.Transcode startSound(YoutubeStreams.Streams streams, String name, long startMillis)
-                throws IOException {
-            return Ffmpeg.transcodeSound(streams, name, startMillis);
+            return YoutubeStreams.resolve(source, videoId, targetHeight, surround, track, room);
         }
 
         @Override
         public CueTrack captions(YoutubeAudioSourceManager source, YoutubeCaptions.Track track, String videoId) {
             try {
-                CueTrack cues = YoutubeCaptions.fetch(source, track);
-                LOGGER.info("Soundstage: YouTube video {} shows captions \"{}\" ({}): {} cues.", videoId, track.name(),
+                CueTrack cues = YoutubeCaptions.fetch(source, track, reason -> LOGGER.info(
+                        "YouTube video {} has captions this mod skips: {}. Later ones are counted, not "
+                                + "logged.", videoId, reason));
+                LOGGER.info("YouTube video {} shows captions \"{}\" ({}): {} cues.", videoId, track.name(),
                         track.languageCode(), cues.cues().size());
                 return cues;
             } catch (IOException | RuntimeException e) {
-                LOGGER.info("Soundstage: YouTube video {} shows no captions: \"{}\" could not be fetched ({}).",
+                LOGGER.info("YouTube video {} shows no captions: \"{}\" could not be fetched ({}).",
                         videoId, track.name(), e.getMessage());
                 return CueTrack.EMPTY;
             }
@@ -158,12 +116,12 @@ public final class YoutubeVideoSourceManager extends YoutubeAudioSourceManager {
 
     private final Streaming streaming;
 
-    public YoutubeVideoSourceManager(boolean allowSearch, Client... clients) {
-        this(allowSearch, clients, REAL);
+    public YoutubeVideoSourceManager(YoutubeSourceOptions options, Client... clients) {
+        this(options, clients, REAL);
     }
 
-    YoutubeVideoSourceManager(boolean allowSearch, Client[] clients, Streaming streaming) {
-        super(allowSearch, clients);
+    YoutubeVideoSourceManager(YoutubeSourceOptions options, Client[] clients, Streaming streaming) {
+        super(options, clients);
         this.streaming = streaming;
     }
 

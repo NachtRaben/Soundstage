@@ -1,328 +1,125 @@
 # Soundstage
 
-Soundstage adds speakers, an A/V receiver and screens to Minecraft. You link speakers to a receiver,
-give it something to play, and everyone standing near those speakers hears it, in time, from where
-the speakers actually are. Link a wall of screens as well and the receiver shows the picture too.
+**Speakers, an A/V receiver and wall-sized screens for Minecraft.**
 
-It runs on Minecraft 1.20.1 (Forge and Fabric) and on 1.21.1, 1.21.11, 26.1, 26.2 and 26.3 (NeoForge and
-Fabric). NeoForge doesn't have a stable 26.3 build yet, so that version is built on the NeoForge beta. On
-Fabric it needs Fabric API, as most Fabric mods do; everything else it uses is bundled. Shader packs (Iris,
-or Oculus on Forge), Sodium and Embeddium all work with it, and none of them is required. Install it on the
-server and on every player's game.
+Hook up a few speakers, put something on, and the whole room hears it, from where the speakers actually are and in time with each other. Add a wall of screens and you've got a cinema.
+
+![Speakers, the receiver and a glass subwoofer in a lamp-lit den](https://armadeus.net/soundstage/img/gallery/den.webp)
 
 ## Getting started
 
-1. Craft an **A/V Receiver**, a few speakers and a **Speaker Linker**. A recipe viewer such as JEI or
-   EMI shows the recipes.
+1. Craft an A/V Receiver, a couple of speakers and a Speaker Linker. JEI or EMI will show you the recipes.
 2. Place the speakers where you want the sound to come from.
-3. Take the Speaker Linker, click the receiver, then click each speaker. Sneak and click a speaker
-   with the linker to unlink it again.
-4. Open the receiver, paste a link or a search such as `ytsearch:your song`, and press play.
+3. With the Speaker Linker, click the receiver, then each speaker.
+4. Open the receiver, paste a link or a search like `ytsearch:your song`, and hit play.
 
-A **Party Box** is a receiver and speakers in one block, for when you just want music somewhere.
+To unlink a speaker, sneak and click it with the linker.
+
+Just want music somewhere? The Party Box is a receiver and speaker in one block.
+
+![The Party Box playing on a pier at night, with parrots dancing](https://armadeus.net/soundstage/img/gallery/party-box.webp)
 
 ## Speakers
 
-There are five: the Speaker, the Satellite Speaker, the Center Speaker, the Subwoofer and the Party
-Box. Each speaker has its own settings screen (use it with an empty hand):
+There are twenty-two, from bookshelf speakers, towers, soundbars and ceiling speakers to subwoofers, studio and stage monitors, PA tops, line arrays, a folded horn subwoofer and the Party Box.
 
-- where it aims, and how far it can be heard, from 8 to 128 blocks;
-- its own volume, as a trim on top of the receiver's volume;
-- a delay of up to 500 ms, for lining up speakers that are far apart.
+You can aim each one and turn it up or down on its own. Each carries as far as its real counterpart would outdoors, and a louder speaker carries farther. Give them channels and you can run anything from plain stereo to full 5.1 with a center, surrounds and a sub. However big the build gets, the speakers on a receiver play in step with each other, unless you give one a delay on purpose.
 
-Speakers under one receiver stay in step with each other, so a large build doesn't turn into an
-echo. The receiver's Speakers tab sets which channel each one plays: mono, left, right, centre, the
-surround pair or the subwoofer's LFE. That is enough for stereo or a full 5.1 room. Sneaking and
-right-clicking a speaker with an empty hand also steps through its channels.
+Cabinets can be any wood, concrete, terracotta or glass, and grilles come in every wool colour. Right-click a speaker with the block you want. In a glass cabinet you can watch the speaker working.
 
-Every speaker plays from where it actually stands. With headphones on, turn on **Directional Audio**
-(Options, then Music & Sounds) and the left speaker is on your left and the surrounds are behind you.
+![Cabinets in different woods, concrete, terracotta and glass](https://armadeus.net/soundstage/img/gallery/cabinets.webp)
 
-You can dress a cabinet in your own materials. Right-click a speaker or the receiver with a log,
-planks, terracotta, concrete or glass to change its casing, or a speaker with wool to change its
-grille. Shears take the grille off. A glass casing shows the driver moving inside. Broken and
-picked speakers keep their finish and their settings.
+![A glass subwoofer showing its driver](https://armadeus.net/soundstage/img/gallery/glass-subwoofer.webp)
 
-The drivers move with the music being played, not a canned animation, and the receiver's meters,
-knob, keys and glowing valves show what it is actually doing. Parrots and allays dance to a playing
-speaker, and sculk sensors hear it the way they hear a jukebox.
+The cones move with the actual music, not a canned animation. The receiver's needles swing, its tubes glow, and parrots dance.
 
-## The receiver
+![A glass subwoofer playing a bass drop beside its receiver, slowed 32 times](https://armadeus.net/soundstage/img/gallery/bass-drop-32x.gif)
 
-The receiver's screen has five tabs:
+## What it plays
 
-- **Playing**: what's on, the controls, volume, loop and shuffle, and the audio language when a film
-  or video has more than one.
-- **Queue**: reorder, remove, or play from any point. Shuffle never loses the order you made.
-- **Displays**: the screens linked to it, and the Video switch.
-- **Speakers**: the linked speakers and the channel each one plays.
-- **Settings**: levelling, the lock, and sharing your own audio.
+Paste a link, or search with a prefix:
 
-Volume goes up to 200%. Films are mixed much quieter than music, and past 100% a limiter turns the
-loudest moments down rather than letting them distort. New receivers start at 50%.
-
-**Levelling** brings quiet dialogue up and holds loud scenes down. It's meant for films and changes
-music too, which is why it's a switch and starts off.
-
-**Video**, on the Displays tab, turns a receiver's picture off when you only want the sound of
-something; its screens then show a now-playing card instead.
-
-**Audio language**: a film with several audio tracks, or a YouTube video with dubs, gets a dropdown at
-the end of the Playing tab's artist line. Pick a language and the receiver keeps it for everything that
-plays after, falling back to each one's own track where that language isn't there; **Default** goes
-back to each one's own track. Commentary and audio-description tracks can be picked for the film
-playing. Changing language plays from where you are, after a moment's pause.
-
-**Lock** stops anyone but you (and server operators) from changing a receiver, its speakers or its
-screens. Whoever places a receiver or party box owns it.
-
-### The Remote
-
-Craft a **Remote** from a stone button over redstone over a copper ingot. Sneak and use it on an A/V
-receiver to link it; after that, using it within 96 blocks of that receiver, in the same dimension,
-opens its screen, as long as the receiver is within your own view distance (when your render distance
-and the server's view distance are both 6 or more, 96 blocks always is). It answers to the receiver's
-lock, both for linking and for opening. It takes on the linked receiver's trim, and its keys and power
-lamp light up as the receiver's do. Put it alone in a crafting grid to unlink it.
-
-## What it can play
-
-- **YouTube** links, or a search such as `ytsearch:Me at the zoo`; `ytmsearch:` searches YouTube Music.
-- **SoundCloud** links, or a search with `scsearch:`.
-- **Bandcamp** links.
-- **Vimeo** links.
-- **Twitch** channels, live, including channels using Twitch's enhanced broadcasting.
-- **Files from the server's media folder**, with `media:<file name>`, or the **Browse** button.
-- **Direct links** to audio and video files, if the server allows them (off by default).
-- **Your own computer's audio**, through **Share** (see below).
+- **YouTube:** a video or playlist link, or `ytsearch:` and what you're looking for, like `ytsearch:lofi beats`
+- **YouTube Music:** `ytmsearch:` and a song
+- **SoundCloud:** a link, or `scsearch:` and a search
+- **Bandcamp:** a link
+- **Vimeo:** a video link
+- **Twitch:** a channel link, live
+- **The server's media folder:** `media:` and a file name, or pick it in the receiver's Library
+- **Radio:** Hive365, from the Stations tab in the receiver's Library
+- **Direct links** to audio and video files, if the server has turned them on
+- **Your own computer's audio**, with the optional Soundstage Share mod installed on both the server and your game, from the **Share your audio** button on the receiver screen. On Linux that's one button; on Windows you'll need a free virtual cable such as VB-CABLE. Only you can start it, and a microphone sign shows in the corner of your screen while it's being shared.
 
 ## Screens
 
-Place screen blocks side by side on a wall, all facing the same way, and they work as one display, up
-to 16×16 blocks. Link a display to a receiver with the Speaker Linker, the same way as a speaker: click
-the receiver, then any screen of the display.
+Put Screen blocks side by side on a wall and they join into one display, up to 16 by 16 blocks. YouTube videos, Twitch streams and films play in sync with the sound, and films and YouTube videos can show subtitles, the picture kind on Blu-ray and DVD rips too: in your language, or whichever track you pick, each player choosing their own. Songs get a now-playing card instead, with the cover art, a live spectrum and the time.
 
-YouTube videos, Twitch streams, films from the media folder and linked video files show their picture
-while a display is linked; YouTube live streams are the exception and play sound only. Songs, and
-anything played with Video switched off, get a now-playing card instead, with the artwork, a spectrum
-and the time.
+Screens make good signs too: videos without sound play.
 
-Displays also work as signs. A video with no sound plays its picture on its own, and a PNG or JPEG
-(`media:poster.png`, or a link to one) shows as a still picture. An image alone in the queue stays up
-until it's skipped; with anything queued after it, it moves on after `imageDisplaySeconds` (10 by
-default), so a looped queue of images is a slideshow. Images up to 8192 by 8192 pixels.
+![A film with subtitles on a display](https://armadeus.net/soundstage/img/gallery/film-subtitles.webp)
 
-Right-click a screen with an empty hand for its menu. There you can turn subtitles on or off and pick
-their size (that's just for you), choose which subtitle track plays, choose **Fit** or **Fill** for the
-whole display, or unlink it. The receiver's Displays tab has the same choices.
+*The Amazing Spider-Man 2, © 2014 Columbia Pictures.*
 
-A few details:
+![The now-playing card on a display](https://armadeus.net/soundstage/img/gallery/now-playing-card.webp)
 
-- Films show their own text subtitles, and YouTube videos show their captions. Subtitles start off
-  unless the film marks one track as its default or has one in the game language of whoever last used
-  the receiver. Otherwise, pick a track (or Off) from the dropdown; each track remembers your choice.
-  YouTube's auto-generated captions only show if you pick them.
-- HDR films are tone-mapped so they don't look grey and washed out.
-- A film's 5.1 track plays through a 5.1 room: link a Center Speaker or a pair of surround speakers
-  and each channel goes to its own speaker. Without them you get the film's stereo mix.
-- The picture is made to suit the display, 240 lines per block of height (a three-block display gets
-  720p), up to the server's limit, `maxVideoHeight`: 1080 lines by default, which is also the most.
-  Every player decodes the picture on their own computer and receives it from the server, about
-  4 Mbit/s at 720p and 6 at 1080p, so taller costs everyone more.
-- A screen nobody is looking at isn't sent or decoded. The sound carries on regardless. When a player
-  turns back to it, the server sends the picture from its last keyframe, so it shows at once.
-- If the server can't keep up, the picture gets smaller (1080p, then 720p, then 480p) before the sound
-  can stutter, and at worst the screen shows what's playing instead. That receiver's next tracks start
-  at the smaller size for ten minutes after its last step down, so a playlist doesn't stutter at the
-  start of every track.
-- How many receivers make a picture at once depends on the server's spare processor time. A new picture
-  starts only when the running ones are keeping ahead of playback and the processors aren't busy (Linux's
-  pressure stall information, or the processor load elsewhere), one at a time, a few seconds apart.
-  `maxPicturesEncoding` adds a fixed ceiling.
-- Every picture is sent as H.264 (Main profile, no B-frames, a keyframe at least every two seconds, at
-  most 30 frames a second), whatever the source was. Players decode it in Java on spare processor
-  threads (all but two of the computer's, at most four and at least one) at low priority. A computer
-  that falls behind shows one picture every two seconds or so, still in step with the sound, and tries
-  full motion again shortly after. It does the same when decoding makes the game's frames more than 10%
-  slower.
-- A Twitch stream's picture is passed through untouched when Twitch already sends it in that format,
-  as its lower qualities usually are. Otherwise ffmpeg converts it, which costs the server like any
-  other picture. Streams using Twitch's enhanced broadcasting are repackaged so they play at all.
-- A video file whose sound the built-in player can't read plays through ffmpeg instead, sound and
-  picture together.
-- The picture is smoothed for distance on the graphics card (mipmaps), on OpenGL and Vulkan alike.
+A screen you're not looking at isn't sent its picture, so a big wall costs less while you face the other way. Its sound carries on.
 
-Pictures, images and other audio languages need ffmpeg on the server, except for Twitch, whose
-picture is passed through when it's already in a format every player can show. Without
-ffmpeg, YouTube and most files still play, sound only.
+## Best with headphones
 
-## Sharing your own audio
+Every speaker plays from where it actually stands. Put on headphones and turn on **Directional Audio** (Options → Music & Sounds), and the left speaker is on your left and the surrounds are behind you.
 
-A receiver or party box can play what your own computer is playing: a music app, a local file,
-anything without a link. Open **Share** from the Settings tab, pick an input device and start.
-Everyone near the receiver hears it through its speakers, and whatever the receiver was playing before
-carries on from where it was when you stop.
+## Other sound mods worth a look
 
-The game can only read an input device, so the app has to be sent into one:
+- [Sound Physics Remastered](https://modrinth.com/mod/sound-physics-remastered) gives sounds the echo and muffling of the rooms around you. It's available for every version Soundstage runs on.
+- [Sound Physics Perfected](https://modrinth.com/mod/sound-physics-perfected) takes a similar approach, for 1.20.1, 1.21.1 and Fabric up to 26.2.
 
-- **Linux (PipeWire or PulseAudio):** press **Create output** on the share screen. It adds a virtual
-  output called Soundstage and picks it. Move the app to Soundstage in your sound settings and start
-  sharing. The output is removed when the game closes. If an effects app such as EasyEffects grabs
-  every stream, exclude the app there, or it may be moved back to your speakers.
-- **Windows:** install a virtual cable such as VB-CABLE, set the app's output to *CABLE Input*
-  (Settings → Sound → Volume mixer), and pick *CABLE Output* in Soundstage.
-- **macOS:** see [Platforms](#platforms).
+I've tried both with Soundstage on 1.21.1 NeoForge, and the speakers stay in sync with either. If something sounds off, let me know.
 
-The share screen shows the device's level before you share anything, so you can see the app is
-reaching it. A share ends when you stop it, when you leave, or after ten seconds of nothing arriving.
+## The receiver
 
-## For server owners
+Everything lives on the receiver's screen: what's playing, the queue, your displays, your speakers and their channels, and settings. Volume goes up to 200%, and the loudest moments are turned down rather than clipping. For films there's Levelling, which brings quiet dialogue up and keeps explosions down. Films and videos with more than one language, including YouTube's dubbed videos, can switch language on the Now playing page, and the receiver remembers your choice for what plays next. Lock it and nobody but you (and server operators) can touch your setup.
 
-Settings live in `config/soundstage.aon` (each player's own display settings in
-`config/soundstage-client.aon`). In singleplayer that's the game's own config folder.
-Most of them can be changed while the server runs; the list of enabled sources is read at start-up.
+A Remote opens the receiver's screen from across the room. Sneak and use it on the receiver to link it; after that, using it in the same dimension within 96 blocks of the receiver or of any of its speakers, or anywhere you can hear it playing, opens that receiver's screen, as long as the receiver's area is still loaded. It matches the receiver's finish and lights up with it.
 
-The defaults are meant to be safe for a server with players you don't know. The following are things
-you accept by turning them on (or by leaving them on), so read these before changing them:
+![The receiver with its valves glowing](https://armadeus.net/soundstage/img/gallery/receiver.webp)
 
-- `enableHttp` (off): lets players play any direct http(s) link. The server fetches whatever URL a
-  player types, so it can be used to poke at addresses only your server can reach. Even when it's
-  on, private and local addresses are refused unless `allowPrivateNetworkHosts` is also on.
-- `allowPrivateNetworkHosts` (off): lets operators, and only operators, play links on your own
-  network (a NAS, another PC). Everyone else is still refused, through redirects and playlists too.
-- `enableMediaFolder` (on): lets players play files you put in the `soundstage-media` folder in the
-  server's directory. Anyone on the server can play anything in that folder and see its file names,
-  so only put things there you're happy for all of them to use. Players can only name a file
-  directly in that folder: no paths, no subfolders, no hidden files.
-- `enableLiveInput` (on): lets players share audio from their own computers through receivers.
-- `downloadFfmpeg` (off): lets a server with no ffmpeg download one (see below).
-- YouTube sign-in: `/soundstage oauth` (operators only) links the server to a Google account when
-  YouTube starts asking servers to sign in. Use a spare account, not your own. The token is saved in
-  the config file, so keep that file private.
+![The receiver's screen](https://armadeus.net/soundstage/img/gallery/receiver-page.webp)
 
-Other useful settings: per-source switches (`enableYoutube`, `enableSoundCloud` and so on), URL allow
-and deny lists, queue and playlist limits, `maxPlayingReceivers` (how many receivers may play at
-once, 16 by default), `enableVideo`, `maxVideoHeight`, `maxPicturesEncoding` (a fixed limit on how many
-receivers make a picture at once; 0, the default, lets the server's spare processor time decide) and
-`imageDisplaySeconds`.
+## Add-ons
 
-### ffmpeg
+Three optional mods add to Soundstage. Each needs Soundstage 1.1.0 or newer.
 
-Pictures for YouTube, films and video links, HDR tone mapping, subtitles and 5.1 all need ffmpeg on
-the server. Soundstage looks for `ffmpeg` on the PATH, or wherever `ffmpegPath` points.
+- **Soundstage Media Servers** puts your Jellyfin, Emby, Plex or Navidrome library in the receiver's Library. Server only.
+- **Soundstage Visualizers** gives screens animated scenes while music plays. Players' games only.
+- **Soundstage Share** plays your own computer's audio through a receiver. Server and players' games.
 
-If the server has none, you can set `downloadFfmpeg = true`. Soundstage then downloads a build of
-ffmpeg from [BtbN's FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) on GitHub (about 60 MB for
-Linux, 76 MB for Windows, 180 MB unpacked) into a `soundstage-ffmpeg` folder, checks it against the
-SHA-256 hash built into this version of Soundstage, runs a short test with it, and only then uses it.
-A download that doesn't match is thrown away. It is only used while `ffmpegPath` is left as `ffmpeg`
-and nothing runs from the PATH, so an ffmpeg you installed yourself always wins. There are builds for
-Linux (x64 and ARM64, glibc) and Windows (x64 and ARM64), not macOS. ffmpeg is GPL software made by
-other people; Soundstage doesn't include it, and only runs it as a separate program.
+## Versions
 
-## Please read
+- Minecraft 1.20.1 on Forge and Fabric
+- Minecraft 1.21.1, 1.21.11, 26.1, 26.2 and 26.3 on NeoForge and Fabric
+- Fabric needs Fabric API. Nothing else to install.
+- Shader packs work (Iris, or Oculus on Forge), and so do Sodium and Embeddium. None of them are required.
+- Windows on ARM computers (such as Snapdragon laptops) and servers on Alpine Linux get no sound.
 
-**What gets played.** Soundstage plays what people give it. It doesn't host, supply or check any of
-it, and we aren't responsible for what anyone plays through it. That's down to the person playing it
-and the server that lets them.
+Install it on the server and on every player's game.
 
-**Streaming services.** Soundstage fetches audio and video from the services you leave enabled, over
-your server's connection and under your server's address. Whether that's allowed depends on those
-services' terms and on where you are, and that part is up to you. Services also block or rate-limit
-servers that fetch a lot, which is what `maxPlayingReceivers` and the queue limits are there to help
-with. YouTube in particular may start asking the server to sign in. Soundstage isn't affiliated with
-or endorsed by any of these services.
+## Running a server
 
-**The media folder** is a folder of your own files that every player on the server can play. Only you
-decide what goes in it, so only put files there that you're allowed to share with your players.
+The defaults are meant for servers with players you don't know. Players can't point your server at arbitrary web addresses or anything on your home network, and only 16 receivers can play at once. You can change all of it in `config/soundstage.aon`. Video only goes to players looking at a screen, and if the server can't keep up, the picture quality drops first so the sound keeps going.
 
-**Direct links and your network.** `enableHttp` lets players have your server fetch any public web
-address they give it, and `allowPrivateNetworkHosts` lets operators reach machines on your own
-network. Both are off unless you turn them on, and what they reach once you do is your responsibility.
+Films play on screens with nothing installed on the server. Old file types such as AVI, FLV, WMV and MPG, and films with Dolby or DTS sound, need FFmpeg's libraries on the server: an operator may need to allow the codec pack's download, on the Video and audio decoders page under Server settings in the receiver's Settings, or name a folder of FFmpeg's libraries in the server's config file.
 
-**ffmpeg** is a separate program with its own licence. Soundstage only downloads it when you turn that
-on, only from the release it was built against, and only keeps it if the hash matches.
+If YouTube starts blocking your server, an operator can run `/soundstage oauth` and sign in with a spare Google account.
 
-Soundstage comes with no warranty; see the licence.
+## More detail
 
-## Platforms
+Every server setting and command, the files it uses, what the server connects to, setting up video, the add-on API,
+translating and building from source are in [DEVELOPERS.md](https://github.com/NachtRaben/Soundstage/blob/main/DEVELOPERS.md).
 
-Soundstage runs on Windows, Linux and macOS (Apple Silicon too). On macOS:
+## Good to know
 
-- There's no ffmpeg download. Install ffmpeg yourself (for example with Homebrew) if you want pictures.
-- Sharing your own audio needs a virtual device such as BlackHole, and macOS may not let the game read
-  any input at all without microphone permission, which the Minecraft launcher may not ask for.
+Soundstage plays whatever people put into it. I don't host or check any of that, and streaming goes through your server's connection, so those sites' rules apply to you. Soundstage isn't made by or connected to any of them.
 
-## Known limitations
+Soundstage sends nothing to me: no telemetry, no analytics, no update check. Your server only connects to the services and links you allow, and each player's game downloads cover art from wherever the service keeps it, fonts for the screens the first time they're needed, and Hive365's sound, votes and requests straight from the station. [DEVELOPERS.md](https://github.com/NachtRaben/Soundstage/blob/main/DEVELOPERS.md) lists everything it connects to, runs and stores.
 
-- Subtitles that are pictures (the PGS and DVD subtitles on many Blu-ray rips) aren't shown; only
-  text subtitles are.
-- A film started or skipped far in waits a little for its subtitles there, since they're read from
-  the start of the file.
-- Dolby Vision profile 5 films play with their colours off. Other Dolby Vision profiles are fine.
-- Two players watching one screen can be a few milliseconds apart from each other. Each sees the
-  picture in step with what they hear.
-- A file with neither sound nor picture is refused. A video with no sound plays its picture on a silent
-  soundtrack, which needs ffmpeg.
-
-## Troubleshooting
-
-**Videos play without a picture.** The server has no ffmpeg. Install it, point `ffmpegPath` at it, or
-turn on `downloadFfmpeg`. The server log says which it found.
-
-**YouTube says to sign in to confirm you're not a bot.** YouTube is blocking the server's address.
-An operator can run `/soundstage oauth` and follow the link with a spare Google account. In
-singleplayer the prompt opens by itself.
-
-## For pack and mod authors
-
-Soundstage has no Java API for other mods; its classes are internal and change between versions. What other mods,
-data packs and resource packs can rely on:
-
-- **`#soundstage:speaker_casing`** (block tag): the blocks a player can right-click onto a speaker or receiver as its
-  casing. It ships logs, planks, terracotta, every concrete colour, glass, tinted glass and every stained glass, and
-  does not replace other packs' entries. A cabinet is drawn from the block's own side texture, and is see-through
-  when the block is, so a modded glass works. Grilles take any block in vanilla's `#minecraft:wool`.
-- **`#soundstage:music_source`** (block tag): blocks parrots and allays dance to, beside the jukebox. It ships the
-  five speakers. A block of another mod added to it keeps parrots and allays dancing within vanilla's jukebox
-  distance; allays start when that block raises `minecraft:jukebox_play`, and parrots when it plays the jukebox's
-  level event, as a jukebox does. The speaker's own range applies to Soundstage's speakers only.
-- **Game events:** every speaker that is playing raises `minecraft:jukebox_play` at its position once a second, and
-  `minecraft:jukebox_stop_play` when it stops, so sculk sensors and other mods' listeners hear it as a jukebox.
-- **Item data components** (item NBT on 1.20.1): `soundstage:speaker_finish` (`casing` and `grille`, block ids) on
-  speaker, receiver and remote items; `soundstage:speaker_settings` (`channel_mode`, `pitch`, `yaw_offset`, `range`,
-  `delay_ms`, `volume_percent`) on speaker items; `soundstage:remote_link` (a dimension and position) on a linked
-  remote. A stack carrying a finish is drawn in it.
-- **Recipes and loot tables** are ordinary data under the `soundstage` namespace and can be replaced. A replacement
-  speaker loot table must copy `soundstage:speaker_finish`, `soundstage:speaker_settings` and the `grille` block
-  property, or a broken speaker drops plain. 26.3 uses the newer loot table field names.
-- **Resource packs** can replace the textures under `assets/soundstage/textures/`, the language files and the
-  subtitle font (`assets/soundstage/font/subtitle.json`). Speakers, the receiver, the remote and screens are drawn in
-  code, so block and item models only affect particles and the fallback item look. The block texture `white` must
-  stay a plain white 16x16 image.
-- **Sound:** speakers play streamed audio in the Jukebox/Note Blocks (`records`) volume category. There are no sound
-  events to replace.
-- **Files:** the server's settings are in `config/soundstage.aon`, a player's display preferences in
-  `config/soundstage-client.aon`; files in the `soundstage-media` folder play as `media:<name>`.
-
-## Building
-
-You need JDK 25 to run Gradle; each Minecraft version compiles for its own Java (17, 21 or 25), which Gradle
-finds or downloads.
-
-```sh
-./gradlew build
-```
-
-Each Minecraft version and loader is its own jar,
-`versions/<version>-<loader>/build/libs/soundstage-<version>-<loader>-<mod version>.jar`.
-
-Issues and pull requests are welcome.
-
-## Licence
-
-Apache 2.0 (see [LICENSE](LICENSE)). Put it in your modpack, fork it, change it however you like. Just
-keep the [NOTICE](NOTICE) file with it so I get the credit.
-
-The libraries Soundstage bundles are other people's work; [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
-lists them and their licences, and the full texts are in `licenses/`.
+Soundstage is Apache 2.0. Put it in your modpack, fork it, change it however you like. Just keep the NOTICE file with it so I get the credit.

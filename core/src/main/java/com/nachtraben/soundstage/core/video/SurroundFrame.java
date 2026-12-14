@@ -1,15 +1,14 @@
 package com.nachtraben.soundstage.core.video;
 
+import com.nachtraben.soundstage.core.AudibleClock;
 import com.nachtraben.soundstage.core.VolumeBoost;
 
 public final class SurroundFrame {
 
-    public static final int SAMPLES = 960;
-
-    private final short[] six = new short[SAMPLES * SurroundBuffer.CHANNELS];
-    private final short[] frontPair = new short[SAMPLES * 2];
-    private final short[] centrePair = new short[SAMPLES * 2];
-    private final short[] surroundPair = new short[SAMPLES * 2];
+    private final short[] six = new short[AudibleClock.FRAME_SAMPLES * SurroundBuffer.CHANNELS];
+    private final short[] frontPair = new short[AudibleClock.FRAME_SAMPLES * 2];
+    private final short[] centrePair = new short[AudibleClock.FRAME_SAMPLES * 2];
+    private final short[] surroundPair = new short[AudibleClock.FRAME_SAMPLES * 2];
 
     public short[] samples() {
         return six;
@@ -31,7 +30,7 @@ public final class SurroundFrame {
                 if (sample < gains.length) six[i] = VolumeBoost.scaled(six[i], gains[sample]);
             }
         }
-        for (int s = 0; s < SAMPLES; s++) {
+        for (int s = 0; s < AudibleClock.FRAME_SAMPLES; s++) {
             int at = s * SurroundBuffer.CHANNELS;
             frontPair[s * 2] = six[at];
             frontPair[s * 2 + 1] = six[at + 1];

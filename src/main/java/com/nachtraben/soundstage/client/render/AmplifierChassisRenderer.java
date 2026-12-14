@@ -5,10 +5,12 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.util.Mth;
 import org.joml.Vector3f;
 
+import static com.nachtraben.soundstage.client.render.CabinetRenderer.at;
+
 final class AmplifierChassisRenderer {
     private AmplifierChassisRenderer() {}
 
-    static final float[] TUBE_CENTERS_X = {4.0f, 7.0f, 10.0f, 13.0f};
+    static final float[] TUBE_CENTERS_X = {3.5f, 6.5f, 9.5f, 12.5f};
     static final float TUBE_CENTER_Z = 8.0f;
 
     private static final float X0 = 1f, X1 = 15f, TOP = 6f, FRONT = 1f, BODY_BACK = 12.5f;
@@ -24,7 +26,6 @@ final class AmplifierChassisRenderer {
     private static final float GLASS_SHOULDER_TOP = 11.9f;
     private static final float GLASS_SHOULDER_RADIUS = 0.72f;
     private static final float GLASS_CROWN = 12.25f;
-    private static final float GLASS_INSET = 0.02f;
 
     private static final float TOP_FIN_HEIGHT = 0.7f;
     private static final float FIN_THICKNESS = 0.3f;
@@ -85,45 +86,67 @@ final class AmplifierChassisRenderer {
         float[] heights = {GLASS_BOTTOM, GLASS_BODY_TOP, GLASS_SHOULDER_TOP, GLASS_CROWN - 0.12f, GLASS_CROWN,
                 GLASS_CROWN + 0.05f};
         for (float cx : TUBE_CENTERS_X) {
-            profile(pose, c, cx, radii, heights, 0f, 255, 255, 255, 255, light, overlay);
+            profile(pose, c, cx, radii, heights, 0f, 255, 255, 255, 255, null, light, overlay, false);
         }
     }
 
     static void backlight(PoseStack.Pose pose, VertexConsumer c, float bottom, float top, float radius,
                           int r, int g, int b, int light, int overlay) {
+        float span = top - bottom;
+        float[] radii = {0f, radius, radius, radius, radius, 0f};
+        float[] heights = {bottom, bottom, bottom + span * 0.22f, bottom + span * 0.72f, top, top};
+        float[] shades = {1.0f, 1.0f, 1.0f, 0.94f, 0.76f, 0.72f};
         for (float cx : TUBE_CENTERS_X) {
-            profile(pose, c, cx, new float[]{0f, radius, radius, 0f}, new float[]{bottom, bottom, top, top},
-                    0f, r, g, b, 255, light, overlay, true);
+            profile(pose, c, cx, radii, heights, 0f, r, g, b, 255, shades, light, overlay, true);
         }
-    }
-
-    private static void profile(PoseStack.Pose pose, VertexConsumer c, float cx, float[] radii, float[] heights,
-                                float inset, int r, int g, int b, int a, int light, int overlay) {
-        profile(pose, c, cx, radii, heights, inset, r, g, b, a, light, overlay, false);
     }
 
     private static final int PROFILE_SEGMENTS = 24;
-    private static final float[] SEGMENT_NX = new float[PROFILE_SEGMENTS];
-    private static final float[] SEGMENT_NY = new float[PROFILE_SEGMENTS];
-    private static final float[] SEGMENT_NZ = new float[PROFILE_SEGMENTS];
-    private static final Vector3f NORMAL_SCRATCH = new Vector3f();
+    private static final Vector3f NORMAL_A = new Vector3f();
+    private static final Vector3f NORMAL_B = new Vector3f();
+    private static final Vector3f NORMAL_C = new Vector3f();
+    private static final Vector3f NORMAL_D = new Vector3f();
 
     private static void profile(PoseStack.Pose pose, VertexConsumer c, float cx, float[] radii, float[] heights,
-                                float inset, int r, int g, int b, int a, int light, int overlay, boolean inward) {
+                                float inset, int r, int g, int b, int a, float[] ringShades,
+                                int light, int overlay, boolean inward) {
         int segments = PROFILE_SEGMENTS;
+        int count = radii.length;
         float x = at(cx), z = at(TUBE_CENTER_Z);
-        float span = heights[heights.length - 1] - heights[0];
-        for (int i = 0; i < segments; i++) {
-            float mid = (float) (Math.PI * 2 * (i + 0.5) / segments);
-            pose.transformNormal(Mth.cos(mid), 0, Mth.sin(mid), NORMAL_SCRATCH);
-            SEGMENT_NX[i] = NORMAL_SCRATCH.x();
-            SEGMENT_NY[i] = NORMAL_SCRATCH.y();
-            SEGMENT_NZ[i] = NORMAL_SCRATCH.z();
+        float span = heights[count - 1] - heights[0];
+        float sign = inward ? -1f : 1f;
+        float[] ringNr = new float[count];
+        float[] ringNy = new float[count];
+        for (int k = 0; k < count; k++) {
+            float rk = Math.max(0f, radii[k] - inset);
+            if (rk <= 1e-5f) {
+                ringNr[k] = 0f;
+                ringNy[k] = (k == 0 ? -1f : 1f) * sign;
+                continue;
+            }
+            int prev = Math.max(0, k - 1);
+            int next = Math.min(count - 1, k + 1);
+            float dr = Math.max(0f, radii[next] - inset) - Math.max(0f, radii[prev] - inset);
+            float dy = heights[next] - heights[prev];
+            float len = Mth.sqrt(dr * dr + dy * dy);
+            if (len < 1e-5f) {
+                ringNr[k] = sign;
+                ringNy[k] = 0f;
+            } else {
+                ringNr[k] = (dy / len) * sign;
+                ringNy[k] = (-dr / len) * sign;
+            }
         }
-        for (int band = 0; band < radii.length - 1; band++) {
+        for (int band = 0; band < count - 1; band++) {
             float r0 = Math.max(0, radii[band] - inset) / 16f, r1 = Math.max(0, radii[band + 1] - inset) / 16f;
             float y0 = at(heights[band]), y1 = at(heights[band + 1]);
             float v0 = 1 - (heights[band] - heights[0]) / span, v1 = 1 - (heights[band + 1] - heights[0]) / span;
+            float sBand0 = ringShades == null ? 1f : ringShades[band];
+            float sBand1 = ringShades == null ? 1f : ringShades[band + 1];
+            int rCol0 = Math.round(r * sBand0), gCol0 = Math.round(g * sBand0), bCol0 = Math.round(b * sBand0);
+            int rCol1 = Math.round(r * sBand1), gCol1 = Math.round(g * sBand1), bCol1 = Math.round(b * sBand1);
+            float nr0 = ringNr[band], ny0 = ringNy[band];
+            float nr1 = ringNr[band + 1], ny1 = ringNy[band + 1];
             for (int i = 0; i < segments; i++) {
                 float a0 = (float) (Math.PI * 2 * i / segments), a1 = (float) (Math.PI * 2 * (i + 1) / segments);
                 if (inward) {
@@ -131,18 +154,22 @@ final class AmplifierChassisRenderer {
                     a0 = a1;
                     a1 = swap;
                 }
+                float c0 = Mth.cos(a0), s0 = Mth.sin(a0), c1 = Mth.cos(a1), s1 = Mth.sin(a1);
                 float u0 = 4f * i / segments;
                 u0 -= Mth.floor(u0);
                 float u1 = u0 + 4f / segments;
-                float nx = SEGMENT_NX[i], ny = SEGMENT_NY[i], nz = SEGMENT_NZ[i];
-                vertex(c, pose, x + Mth.cos(a0) * r0, y0, z + Mth.sin(a0) * r0, u0, v0, r, g, b, a, nx, ny, nz,
-                        light, overlay);
-                vertex(c, pose, x + Mth.cos(a0) * r1, y1, z + Mth.sin(a0) * r1, u0, v1, r, g, b, a, nx, ny, nz,
-                        light, overlay);
-                vertex(c, pose, x + Mth.cos(a1) * r1, y1, z + Mth.sin(a1) * r1, u1, v1, r, g, b, a, nx, ny, nz,
-                        light, overlay);
-                vertex(c, pose, x + Mth.cos(a1) * r0, y0, z + Mth.sin(a1) * r0, u1, v0, r, g, b, a, nx, ny, nz,
-                        light, overlay);
+                pose.transformNormal(c0 * nr0, ny0, s0 * nr0, NORMAL_A);
+                pose.transformNormal(c0 * nr1, ny1, s0 * nr1, NORMAL_B);
+                pose.transformNormal(c1 * nr1, ny1, s1 * nr1, NORMAL_C);
+                pose.transformNormal(c1 * nr0, ny0, s1 * nr0, NORMAL_D);
+                vertex(c, pose, x + c0 * r0, y0, z + s0 * r0, u0, v0, rCol0, gCol0, bCol0, a,
+                        NORMAL_A.x(), NORMAL_A.y(), NORMAL_A.z(), light, overlay);
+                vertex(c, pose, x + c0 * r1, y1, z + s0 * r1, u0, v1, rCol1, gCol1, bCol1, a,
+                        NORMAL_B.x(), NORMAL_B.y(), NORMAL_B.z(), light, overlay);
+                vertex(c, pose, x + c1 * r1, y1, z + s1 * r1, u1, v1, rCol1, gCol1, bCol1, a,
+                        NORMAL_C.x(), NORMAL_C.y(), NORMAL_C.z(), light, overlay);
+                vertex(c, pose, x + c1 * r0, y0, z + s1 * r0, u1, v0, rCol0, gCol0, bCol0, a,
+                        NORMAL_D.x(), NORMAL_D.y(), NORMAL_D.z(), light, overlay);
             }
         }
     }
@@ -183,7 +210,8 @@ final class AmplifierChassisRenderer {
     }
 
     private static void terminals(PoseStack.Pose pose, VertexConsumer c, int light, int overlay) {
-        box(pose, c, 9.0f, 0.6f, BODY_BACK, 14.7f, 5.4f, BODY_BACK + 0.2f, TERMINAL_PLATE_RGB, light, overlay);
+        Mesh.emitBoxUnits(pose, c, 9.0f, 0.6f, BODY_BACK, 14.7f, 5.4f, BODY_BACK + 0.2f, TERMINAL_PLATE_RGB, light,
+                overlay);
         for (float px : new float[]{10.4f, 13.3f}) {
             post(pose, c, px, 4.0f, RED_RGB, light, overlay);
             post(pose, c, px, 2.0f, BLACK_RGB, light, overlay);
@@ -202,12 +230,7 @@ final class AmplifierChassisRenderer {
 
     private static void fin(PoseStack.Pose pose, VertexConsumer c, float x0, float y0, float z0,
                             float x1, float y1, float z1, int light, int overlay) {
-        box(pose, c, x0, y0, z0, x1, y1, z1, FIN_RGB, light, overlay);
-    }
-
-    private static void box(PoseStack.Pose pose, VertexConsumer c, float x0, float y0, float z0,
-                            float x1, float y1, float z1, int rgb, int light, int overlay) {
-        Mesh.emitBox(pose, c, at(x0), at(y0), at(z0), at(x1), at(y1), at(z1), rgb, light, overlay);
+        Mesh.emitBoxUnits(pose, c, x0, y0, z0, x1, y1, z1, FIN_RGB, light, overlay);
     }
 
     private static void horizontal(PoseStack.Pose pose, VertexConsumer c, float x0, float z0, float x1, float z1,
@@ -226,15 +249,23 @@ final class AmplifierChassisRenderer {
     private static void verticalCylinder(PoseStack.Pose pose, VertexConsumer c, float x, float z, float r,
                                          float y0, float y1, int rgb, boolean inward, int light, int overlay) {
         int segments = 24;
+        float sign = inward ? -1f : 1f;
+        float ay0 = at(y0), ay1 = at(y1);
         for (int i = 0; i < segments; i++) {
             float a0 = (float) (Math.PI * 2 * i / segments), a1 = (float) (Math.PI * 2 * (i + 1) / segments);
-            float mid = (a0 + a1) / 2, sign = inward ? -1 : 1;
-            Mesh.emitQuad(pose, c,
-                    x + Mth.cos(a0) * r, at(y0), z + Mth.sin(a0) * r,
-                    x + Mth.cos(a0) * r, at(y1), z + Mth.sin(a0) * r,
-                    x + Mth.cos(a1) * r, at(y1), z + Mth.sin(a1) * r,
-                    x + Mth.cos(a1) * r, at(y0), z + Mth.sin(a1) * r,
-                    rgb, 255, sign * Mth.cos(mid), 0, sign * Mth.sin(mid), light, overlay);
+            // Turned the other way round the axis when the wall faces in, so it still winds from its normal's side.
+            float first = inward ? a1 : a0, last = inward ? a0 : a1;
+            float c0 = Mth.cos(first), s0 = Mth.sin(first), c1 = Mth.cos(last), s1 = Mth.sin(last);
+            pose.transformNormal(sign * c0, 0f, sign * s0, NORMAL_A);
+            pose.transformNormal(sign * c1, 0f, sign * s1, NORMAL_B);
+            Mesh.addTintedVertex(c, pose, x + c0 * r, ay0, z + s0 * r, 0, 1, rgb, 255,
+                    NORMAL_A.x(), NORMAL_A.y(), NORMAL_A.z(), light, overlay);
+            Mesh.addTintedVertex(c, pose, x + c0 * r, ay1, z + s0 * r, 0, 0, rgb, 255,
+                    NORMAL_A.x(), NORMAL_A.y(), NORMAL_A.z(), light, overlay);
+            Mesh.addTintedVertex(c, pose, x + c1 * r, ay1, z + s1 * r, 1, 0, rgb, 255,
+                    NORMAL_B.x(), NORMAL_B.y(), NORMAL_B.z(), light, overlay);
+            Mesh.addTintedVertex(c, pose, x + c1 * r, ay0, z + s1 * r, 1, 1, rgb, 255,
+                    NORMAL_B.x(), NORMAL_B.y(), NORMAL_B.z(), light, overlay);
         }
     }
 
@@ -253,31 +284,44 @@ final class AmplifierChassisRenderer {
     private static void axialCylinder(PoseStack.Pose pose, VertexConsumer c, float x, float y, float radiusUnits,
                                       float z0, float z1, int rgb, int sides, boolean capFar, int light, int overlay) {
         float r = radiusUnits / 16f;
+        boolean faceted = sides <= 6;
+        float az0 = at(z0), az1 = at(z1);
+        // Round the axis the way that winds the wall from outside, whichever end the run starts at.
+        boolean forward = az1 < az0;
         for (int i = 0; i < sides; i++) {
-            float a0 = (float) (Math.PI * 2 * i / sides), a1 = (float) (Math.PI * 2 * (i + 1) / sides);
-            float mid = (a0 + a1) / 2;
-            Mesh.emitQuad(pose, c,
-                    x + Mth.cos(a0) * r, y + Mth.sin(a0) * r, at(z0),
-                    x + Mth.cos(a0) * r, y + Mth.sin(a0) * r, at(z1),
-                    x + Mth.cos(a1) * r, y + Mth.sin(a1) * r, at(z1),
-                    x + Mth.cos(a1) * r, y + Mth.sin(a1) * r, at(z0),
-                    (i & 1) == 0 ? rgb : shade(rgb), 255, Mth.cos(mid), Mth.sin(mid), 0, light, overlay);
+            float a0 = (float) (Math.PI * 2 * (forward ? i : i + 1) / sides);
+            float a1 = (float) (Math.PI * 2 * (forward ? i + 1 : i) / sides);
+            float c0 = Mth.cos(a0), s0 = Mth.sin(a0), c1 = Mth.cos(a1), s1 = Mth.sin(a1);
+            if (faceted) {
+                float mid = (a0 + a1) / 2f;
+                Mesh.emitQuad(pose, c,
+                        x + c0 * r, y + s0 * r, az0, x + c0 * r, y + s0 * r, az1,
+                        x + c1 * r, y + s1 * r, az1, x + c1 * r, y + s1 * r, az0,
+                        (i & 1) == 0 ? rgb : shade(rgb), 255, Mth.cos(mid), Mth.sin(mid), 0, light, overlay);
+            } else {
+                pose.transformNormal(c0, s0, 0f, NORMAL_A);
+                pose.transformNormal(c1, s1, 0f, NORMAL_B);
+                Mesh.addTintedVertex(c, pose, x + c0 * r, y + s0 * r, az0, 0, 1, rgb, 255,
+                        NORMAL_A.x(), NORMAL_A.y(), NORMAL_A.z(), light, overlay);
+                Mesh.addTintedVertex(c, pose, x + c0 * r, y + s0 * r, az1, 0, 0, rgb, 255,
+                        NORMAL_A.x(), NORMAL_A.y(), NORMAL_A.z(), light, overlay);
+                Mesh.addTintedVertex(c, pose, x + c1 * r, y + s1 * r, az1, 1, 0, rgb, 255,
+                        NORMAL_B.x(), NORMAL_B.y(), NORMAL_B.z(), light, overlay);
+                Mesh.addTintedVertex(c, pose, x + c1 * r, y + s1 * r, az0, 1, 1, rgb, 255,
+                        NORMAL_B.x(), NORMAL_B.y(), NORMAL_B.z(), light, overlay);
+            }
         }
         if (!capFar) return;
         for (int i = 0; i < sides; i++) {
             float a0 = (float) (Math.PI * 2 * i / sides), a1 = (float) (Math.PI * 2 * (i + 1) / sides);
-            Mesh.emitQuad(pose, c, x, y, at(z1),
-                    x + Mth.cos(a0) * r, y + Mth.sin(a0) * r, at(z1),
-                    x + Mth.cos(a1) * r, y + Mth.sin(a1) * r, at(z1),
-                    x, y, at(z1), rgb, 255, 0, 0, 1, light, overlay);
+            Mesh.emitQuad(pose, c, x, y, az1,
+                    x + Mth.cos(a0) * r, y + Mth.sin(a0) * r, az1,
+                    x + Mth.cos(a1) * r, y + Mth.sin(a1) * r, az1,
+                    x, y, az1, rgb, 255, 0, 0, 1, light, overlay);
         }
     }
 
     private static int shade(int rgb) {
         return (((rgb >> 16) & 0xFF) * 4 / 5 << 16) | (((rgb >> 8) & 0xFF) * 4 / 5 << 8) | ((rgb & 0xFF) * 4 / 5);
-    }
-
-    private static float at(float blockUnits) {
-        return CabinetRenderer.at(blockUnits);
     }
 }

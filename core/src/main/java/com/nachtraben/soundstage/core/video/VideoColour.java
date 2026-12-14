@@ -14,7 +14,6 @@ public record VideoColour(String transfer, String primaries, String matrix, Stri
     static final String HLG = "arib-std-b67";
 
     private static final Set<String> PRIMARIES = Set.of("bt2020", "bt709", "smpte431", "smpte432");
-    private static final Set<String> MATRICES = Set.of("bt2020nc", "bt2020c", "bt709");
 
     public String effectiveTransfer() {
         String tagged = lower(transfer);
@@ -38,14 +37,6 @@ public record VideoColour(String transfer, String primaries, String matrix, Stri
 
     private int baseLayer() {
         return dolbyVisionProfile == 5 ? 0 : dolbyVisionCompatibility;
-    }
-
-    String zscaleInput() {
-        boolean ipt = colourWillBeOff();
-        return "tin=" + effectiveTransfer()
-                + ":pin=" + (ipt ? "bt2020" : known(primaries, PRIMARIES, "bt2020"))
-                + ":min=" + (ipt ? "bt2020nc" : known(matrix, MATRICES, "bt2020nc"))
-                + ":rin=" + ("pc".equals(lower(range)) ? "pc" : "tv");
     }
 
     public String describe() {

@@ -1,10 +1,13 @@
 package com.nachtraben.soundstage.core.video;
 
+import com.nachtraben.soundstage.core.PlayerText;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 public final class AudioChoice {
 
@@ -12,7 +15,15 @@ public final class AudioChoice {
 
     public static final String LANGUAGE = "lang:";
 
-    public static final String UNLABELLED = "Unlabelled";
+    public static final String LABEL = "gui.soundstage.track.audio";
+    public static final String UNLABELLED = "gui.soundstage.track.unlabelled";
+    public static final String REGION = "gui.soundstage.track.region";
+    public static final String COMMENTARY = "gui.soundstage.track.commentary";
+    public static final String DESCRIPTION = "gui.soundstage.track.audio_description";
+    public static final String SURROUND = "gui.soundstage.track.surround";
+    public static final String STEREO = "gui.soundstage.track.stereo";
+    public static final String MONO = "gui.soundstage.track.mono";
+    public static final String CHANNELS = "gui.soundstage.track.channels";
 
     public enum Kind {
         MAIN,
@@ -110,16 +121,17 @@ public final class AudioChoice {
         return key;
     }
 
-    public static String labelOf(String key, List<Entry> entries) {
+    // For a log line: the track's key and the language it was offered in.
+    public static String logName(String key, List<Entry> entries) {
         for (Entry entry : entries) {
-            if (entry.key().equals(key)) return entry.label();
+            if (entry.key().equals(key)) return entry.language() == null ? key : key + " (" + entry.language() + ")";
         }
         return key;
     }
 
     public static String languageTag(String raw) {
-        if (raw == null || raw.isBlank()) return null;
-        String[] parts = raw.strip().split("[-_]");
+        String[] parts = LanguageTag.parts(raw);
+        if (parts.length == 0) return null;
         String language = LanguageMatch.language(parts[0]);
         if (language == null) return null;
         StringBuilder tag = new StringBuilder(language);
@@ -134,24 +146,72 @@ public final class AudioChoice {
     }
 
     public static String languageLabel(String tag) {
-        String name = SubtitleChoice.languageName(tag);
-        if (name == null) return tag == null ? UNLABELLED : tag;
-        String region = LanguageMatch.region(tag);
-        return region == null ? name : name + " (" + region.toUpperCase(Locale.ROOT) + ")";
+        return mediaLabel(tag, null, Kind.MAIN, 0);
     }
 
     public static String mediaLabel(String language, String title, Kind kind) {
-        String base;
+        return mediaLabel(language, title, kind, 0);
+    }
+
+    // The name each player reads, in their own language; channels is 0 when the file does not say.
+    public static String mediaLabel(String language, String title, Kind kind, int channels) {
+        String name;
+        String region = "";
         if (SubtitleChoice.languageName(language) != null) {
-            base = languageLabel(language);
+            name = PlayerText.language(language);
+            String code = LanguageMatch.region(language);
+            if (code != null) region = PlayerText.nested(REGION, code.toUpperCase(Locale.ROOT));
         } else if (LanguageMatch.language(language) != null) {
-            base = language.strip();
+            name = PlayerText.plain(language.strip());
         } else {
-            base = UNLABELLED;
+            name = PlayerText.nested(UNLABELLED);
         }
-        if (kind == Kind.COMMENTARY) base += ", commentary";
-        if (kind == Kind.DESCRIPTION) base += ", audio description";
-        if (kind != Kind.MAIN && title != null && !title.isBlank()) base += " (" + title.strip() + ")";
-        return base;
+        String role = kind == Kind.COMMENTARY ? PlayerText.nested(COMMENTARY)
+                : kind == Kind.DESCRIPTION ? PlayerText.nested(DESCRIPTION) : "";
+        String shown = SubtitleChoice.cleanTitle(title);
+        boolean titled = !shown.isEmpty() && (kind != Kind.MAIN || ownTitle(shown, language) != null);
+        return PlayerText.of(LABEL, name, region, layout(channels), role,
+                titled ? PlayerText.nested(SubtitleChoice.TITLED, shown) : "").encode();
+    }
+
+    static String layout(int channels) {
+        if (channels == 8) return PlayerText.nested(SURROUND, "7.1");
+        if (channels == 6) return PlayerText.nested(SURROUND, "5.1");
+        if (channels == 2) return PlayerText.nested(STEREO);
+        if (channels == 1) return PlayerText.nested(MONO);
+        return channels > 0 ? PlayerText.nested(CHANNELS, channels) : "";
+    }
+
+    // Words a sound's title uses for its format and layout, which say nothing of what it holds.
+    private static final Set<String> FORMAT_WORDS = Set.of("stereo", "mono", "surround", "downmix", "channel",
+            "channels", "ch", "dolby", "digital", "plus", "atmos", "truehd", "true", "hd", "ma", "hr", "es", "dts",
+            "dd", "ddp", "ac", "eac", "aac", "he", "lc", "flac", "pcm", "lpcm", "opus", "vorbis", "mp", "alac",
+            "lossless", "core", "audio", "sound", "track", "main", "original", "default", "kbps", "khz", "bit", "thx");
+
+    // A title naming more than its sound's format and language marks the track as its own, such as a commentary the
+    // file does not flag; null when it says nothing more.
+    static String ownTitle(String title, String language) {
+        if (title == null || title.isBlank()) return null;
+        String name = SubtitleChoice.languageName(language);
+        List<String> named = name == null ? List.of() : words(name);
+        for (String word : words(title)) {
+            if (word.length() > 1 && !FORMAT_WORDS.contains(word) && !named.contains(word)) return title.strip();
+        }
+        return null;
+    }
+
+    private static List<String> words(String text) {
+        List<String> words = new ArrayList<>();
+        StringBuilder word = new StringBuilder();
+        for (int i = 0; i <= text.length(); i++) {
+            char c = i < text.length() ? text.charAt(i) : ' ';
+            if (Character.isLetter(c)) {
+                word.append(c);
+            } else if (!word.isEmpty()) {
+                words.add(word.toString().toLowerCase(Locale.ROOT));
+                word.setLength(0);
+            }
+        }
+        return words;
     }
 }

@@ -1,0 +1,42 @@
+<html><head><meta charset="utf-8"></head><body>
+<div class="page displays scroll">
+    <div class="page-head">
+        <h2>{$t.gui.soundstage.receiver.tab.displays}</h2>
+    </div>
+
+    <h3 class="group-head">{$t.gui.soundstage.page.common.for_everyone}</h3>
+    <section class="tile">
+        <label class="line"><span>{$t.gui.soundstage.receiver.video}</span>
+            <input type="checkbox" switch if="receiver.editable" checked="{displays.video}" onchange="displays.video($value)">
+            <span class="ro-value" if="!receiver.editable">{displays.video ? $t('gui.soundstage.display.on') : $t('gui.soundstage.display.off')}</span></label>
+        <p class="muted hint">{$t.gui.soundstage.receiver.video_hint}</p>
+        <h3>{$t('gui.soundstage.receiver.linked_displays', displays.walls.size)}</h3>
+        <div class="wall" each="w in displays.walls" key="{w.id}">
+            <img class="big-icon" src="icon:display" alt="">
+            <div class="grow">
+                <div>{$t('gui.soundstage.page.common.display_size', w.width, w.height)}</div>
+                <div class="dim">{$t('gui.soundstage.page.displays.facing', w.facing, w.position)}</div>
+            </div>
+            <div class="segmented small" if="receiver.editable">
+                <button class:active="w.fit == 'Fit'" onclick="displays.fit(w.id, 'Fit')"
+                                title="{$t.gui.soundstage.page.displays.show_the_whole_picture}">{$t.gui.soundstage.display.picture.fit}</button>
+                <button class:active="w.fit == 'Fill'" onclick="displays.fit(w.id, 'Fill')"
+                                title="{$t.gui.soundstage.page.displays.fill_the_wall_cropping_the_edges}">{$t.gui.soundstage.display.picture.fill}</button>
+            </div>
+            <span class="ro-value" if="!receiver.editable">{w.fit == 'Fill' ? $t('gui.soundstage.display.picture.fill') : $t('gui.soundstage.display.picture.fit')}</span>
+            <button class="link danger" if="receiver.editable" onclick="displays.unlink(w.id)"
+                            title="{$t.gui.soundstage.receiver.unlink_display}">{$t.gui.soundstage.display.unlink}</button>
+        </div>
+        <p class="dim" if="!displays.walls">{$t.gui.soundstage.receiver.no_displays}</p>
+        <p class="dim" if="displays.unloaded">{$t('gui.soundstage.page.displays.unloaded', displays.unloaded)}</p>
+        <p class="muted hint" if="receiver.lockedOut"><img class="inline-icon" src="icon:lock" alt="">{$t.gui.soundstage.page.common.locked_readonly}</p>
+    </section>
+
+    <h3 class="group-head yours">{$t.gui.soundstage.page.common.just_for_you}</h3>
+    <section class="tile">
+        <div class="line"><span class:warn-text="receiver.setupNeeded">{receiver.setupNeeded ? $t('gui.soundstage.page.settings.no_video_here') : $t('gui.soundstage.page.displays.video_works')}</span>
+            <button class="pill" class:attention="receiver.setupNeeded" onclick="receiver.openDecoders"><img src="icon:sliders" alt="">{receiver.setupNeeded ? $t('gui.soundstage.page.display.set_up_video') : $t('gui.soundstage.page.displays.video_settings')}</button></div>
+        <p class="muted hint">{$t.gui.soundstage.page.displays.menu_hint}</p>
+    </section>
+</div>
+</body></html>

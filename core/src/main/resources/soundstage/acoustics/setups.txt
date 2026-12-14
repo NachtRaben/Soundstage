@@ -1,0 +1,112 @@
+# The standard setups the speakers are made for, laid out as the showcase worlds set them up. A setup's front is -z;
+# its walk runs straight out from z = 0. "@ name crossoverHz about" opens a setup; each line after it is one speaker:
+# kind x y z rotation(16ths of a turn) channel trim(%) pitch(degrees) planes (D floor, U ceiling or fly bar, N S W E
+# walls, - none).
+@ soundbar-tv 80 a soundbar docked under a television
+SOUNDBAR 0 1 0 0 MONO 100 0 -
+@ party-box 80 a party box alone on the ground
+PARTY_BOX 0 0 0 0 MONO 100 0 D
+@ beach-mini 80 a portable mini on the sand
+PORTABLE_MINI 0 0 0 0 MONO 100 0 D
+@ desk-monitors 80 a pair of studio monitors on a desk
+STUDIO_MONITOR -1 1 0 0 LEFT 100 0 -
+STUDIO_MONITOR 1 1 0 0 RIGHT 100 0 -
+@ compact-2.1 80 two mains and the compact subwoofer
+MAIN -2 1 0 0 LEFT 100 0 -
+MAIN 2 1 0 0 RIGHT 100 0 -
+COMPACT_SUBWOOFER 0 0 0 0 LFE 100 0 D
+@ tower-2.1 80 two towers and the standard subwoofer
+TOWER -2 0 0 0 LEFT 100 0 D
+TOWER 2 0 0 0 RIGHT 100 0 D
+SUBWOOFER 0 0 0 0 LFE 100 0 D
+@ living-3.1 80 mains, the docked bar as centre and a slim subwoofer
+MAIN -5 1 0 0 LEFT 79 0 -
+MAIN 5 1 0 0 RIGHT 79 0 -
+SOUNDBAR 0 1 0 0 CENTER 100 0 -
+SLIM_SUBWOOFER 1 0 0 0 LFE 100 0 D
+@ cinema-5.2 100 towers, centre, two subwoofers and wall surrounds
+TOWER -6 0 0 0 LEFT 63 0 D
+TOWER 6 0 0 0 RIGHT 63 0 D
+CENTER 0 0 -1 0 CENTER 100 0 D
+SUBWOOFER -5 0 -1 0 LFE 43 0 D
+SUBWOOFER 5 0 -1 0 LFE 43 0 D
+SATELLITE -7 4 12 12 SURROUND_LEFT 51 -15 -
+SATELLITE 7 4 12 4 SURROUND_RIGHT 56 -15 -
+@ studio-nearfields 80 nearfields and the compact subwoofer
+STUDIO_MONITOR -2 1 2 0 LEFT 77 0 -
+STUDIO_MONITOR 2 1 2 0 RIGHT 77 0 -
+COMPACT_SUBWOOFER 0 0 3 0 LFE 63 0 D
+@ studio-mains 80 the studio's heritage mains on stands
+HERITAGE_MONITOR -5 1 0 0 LEFT 100 0 -
+HERITAGE_MONITOR 5 1 0 0 RIGHT 100 0 -
+@ cafe-grid 80 a mono ceiling grid, six in-ceiling speakers
+IN_CEILING -6 4 -4 0 MONO 100 -90 U
+IN_CEILING -1 4 -4 0 MONO 100 -90 U
+IN_CEILING 4 4 -4 0 MONO 100 -90 U
+IN_CEILING -6 4 4 0 MONO 100 -90 U
+IN_CEILING -1 4 4 0 MONO 100 -90 U
+IN_CEILING 4 4 4 0 MONO 100 -90 U
+@ station-horns 80 mono paging horns along a platform
+PA_HORN -15 3 1 8 MONO 100 -8 -
+PA_HORN -3 3 1 8 MONO 100 -8 -
+PA_HORN 9 3 1 8 MONO 100 -8 -
+PA_HORN -9 3 -1 0 MONO 100 -8 -
+PA_HORN 3 3 -1 0 MONO 100 -8 -
+PA_HORN 15 3 -1 0 MONO 100 -8 -
+PA_HORN -17 4 0 12 MONO 100 -40 U
+PA_HORN 17 4 0 4 MONO 100 -40 U
+@ garden-bollards 80 eight mono bollards along a path
+GARDEN_BOLLARD 0 0 0 0 MONO 100 0 D
+GARDEN_BOLLARD 3 0 0 0 MONO 100 0 D
+GARDEN_BOLLARD 0 0 5 0 MONO 100 0 D
+GARDEN_BOLLARD 3 0 5 0 MONO 100 0 D
+GARDEN_BOLLARD 0 0 11 0 MONO 100 0 D
+GARDEN_BOLLARD 3 0 11 0 MONO 100 0 D
+GARDEN_BOLLARD 0 0 16 0 MONO 100 0 D
+GARDEN_BOLLARD 3 0 16 0 MONO 100 0 D
+@ small-stage 100 two PA tops on poles over two stage subwoofers
+PA_TOP_15 -3 2 0 0 LEFT 100 0 -
+PA_TOP_15 3 2 0 0 RIGHT 100 0 -
+STAGE_SUBWOOFER -2 0 0 0 LFE 100 0 D
+STAGE_SUBWOOFER 2 0 0 0 LFE 100 0 D
+@ small-stage-mono 100 the same with both tops playing the whole mix (mono)
+PA_TOP_15 -3 2 0 0 MONO 100 0 -
+PA_TOP_15 3 2 0 0 MONO 100 0 -
+STAGE_SUBWOOFER -2 0 0 0 LFE 100 0 D
+STAGE_SUBWOOFER 2 0 0 0 LFE 100 0 D
+@ small-stage-deck 100 mono tops standing on the stage deck over the subwoofers
+PA_TOP_15 -3 1 0 0 MONO 100 0 D
+PA_TOP_15 3 1 0 0 MONO 100 0 D
+STAGE_SUBWOOFER -2 0 0 0 LFE 100 0 D
+STAGE_SUBWOOFER 2 0 0 0 LFE 100 0 D
+@ club-booth 100 PA tops, two stage subwoofers and wedges turned back to the booth
+PA_TOP_15 -4 2 0 0 LEFT 100 0 -
+PA_TOP_15 4 2 0 0 RIGHT 100 0 -
+STAGE_SUBWOOFER -3 0 0 0 LFE 100 0 D
+STAGE_SUBWOOFER 3 0 0 0 LFE 100 0 D
+STAGE_MONITOR -2 1 2 8 MONO 20 35 -
+STAGE_MONITOR 2 1 2 8 MONO 20 35 -
+@ festival 100 the showcase festival stage
+LINE_ARRAY -24 15 -4 14 RIGHT 70 -12 U
+LINE_ARRAY -24 14 -4 14 RIGHT 70 -15.75 -
+LINE_ARRAY -24 13 -4 14 RIGHT 70 -21.5 -
+LINE_ARRAY -24 12 -4 14 RIGHT 70 -28.25 -
+HORN_SUBWOOFER -23 0 -4 0 LFE 100 0 D
+HORN_SUBWOOFER -24 0 -4 0 LFE 100 0 D
+LINE_ARRAY 23 15 -4 2 LEFT 70 -12 U
+LINE_ARRAY 23 14 -4 2 LEFT 70 -15.75 -
+LINE_ARRAY 23 13 -4 2 LEFT 70 -21.5 -
+LINE_ARRAY 23 12 -4 2 LEFT 70 -28.25 -
+HORN_SUBWOOFER 22 0 -4 0 LFE 100 0 D
+HORN_SUBWOOFER 23 0 -4 0 LFE 100 0 D
+CARDIOID_SUBWOOFER -4 0 -2 0 LFE 100 0 D
+CARDIOID_SUBWOOFER -2 0 -2 0 LFE 100 0 D
+CARDIOID_SUBWOOFER 1 0 -2 0 LFE 100 0 D
+CARDIOID_SUBWOOFER 3 0 -2 0 LFE 100 0 D
+PA_TOP_15 -10 2 0 0 MONO 15 -6 DW
+PA_TOP_15 -4 2 0 0 MONO 15 -6 D
+PA_TOP_15 3 2 0 0 MONO 15 -6 D
+PA_TOP_15 9 2 0 0 MONO 15 -6 DE
+STAGE_MONITOR -6 2 2 8 MONO 20 35 D
+STAGE_MONITOR 0 2 2 8 MONO 20 35 D
+STAGE_MONITOR 5 2 2 8 MONO 20 35 D

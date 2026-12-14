@@ -4,7 +4,6 @@ package com.nachtraben.soundstage.client.render;
 /*import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import org.joml.Matrix4fStack;
 *///?} else if >=1.21.11 {
@@ -12,9 +11,9 @@ import org.joml.Matrix4fStack;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.MultiBufferSource;
 import org.joml.Matrix4fStack;
 *///?} else if <1.21.11 {
@@ -23,11 +22,11 @@ import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
-import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.FogRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 //? if >=1.21 {
@@ -36,23 +35,26 @@ import org.joml.Matrix4fStack;
 import org.lwjgl.opengl.GL11;
 //?}
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.FormattedCharSequence;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 public final class ScreenOverlay {
 
-    private record Picture(ResourceLocation texture, float[] xyz, float[] uv) {}
+    private record Picture(ResourceLocation texture, float[] xyz, float[] uv, int[] light) {}
 
-    private record Caption(Matrix4f matrix, FormattedCharSequence text, int color, int background) {}
-
-    private static final List<Caption> PENDING_CAPTIONS = new ArrayList<>();
+    private record Painted(Matrix4f matrix, Overprint quad, int argb) {}
 
     private static final int MAX_PENDING = 4096;
 
-    private static final List<Picture> PENDING = new ArrayList<>();
+    private static final FrameQueue<Painted> PENDING_PAINTED = new FrameQueue<>(MAX_PENDING);
+
+    private static final FrameQueue<Picture> PENDING = new FrameQueue<>(MAX_PENDING);
+
+    // A display's blocks share one picture, so its quads are drawn together as one draw, not one each.
+    private static final Comparator<Picture> BY_TEXTURE = Comparator.comparing(Picture::texture);
 
     private ScreenOverlay() {
     }
@@ -69,8 +71,6 @@ public final class ScreenOverlay {
     /*private static StagedVertexBuffer staged;
     private static final List<net.minecraft.client.renderer.RenderType> STAGED_TYPES = new ArrayList<>();
     private static final List<StagedVertexBuffer.Draw> STAGED_DRAWS = new ArrayList<>();
-    private static final java.util.Map<net.minecraft.client.renderer.RenderType, StagedVertexBuffer.Draw> GLYPH_DRAWS =
-            new java.util.HashMap<>();
 
     private static StagedVertexBuffer.Draw stage(net.minecraft.client.renderer.RenderType type) {
         StagedVertexBuffer.Draw draw = staged.appendDraw(type.format(), type.primitiveTopology());
@@ -80,18 +80,17 @@ public final class ScreenOverlay {
     }
     *///?}
 
-    static void record(ResourceLocation texture, float[] xyz, float[] uv) {
-        if (PENDING.size() >= MAX_PENDING) PENDING.clear();
-        PENDING.add(new Picture(texture, xyz, uv));
+    static void record(ResourceLocation texture, float[] xyz, float[] uv, int[] light) {
+        if (!PENDING.full()) PENDING.add(new Picture(texture, xyz, uv, light));
     }
 
-    static void recordCaption(Matrix4f matrix, FormattedCharSequence text, int color, int background) {
-        if (PENDING_CAPTIONS.size() >= MAX_PENDING) PENDING_CAPTIONS.clear();
-        PENDING_CAPTIONS.add(new Caption(matrix, text, color, background));
+    static void recordCaption(Matrix4f matrix, Overprint quad, int argb) {
+        if (!PENDING_PAINTED.full()) PENDING_PAINTED.add(new Painted(matrix, quad, argb));
     }
 
     public static void drawAfterLevel(Matrix4f modelView, Matrix4f projection) {
-        if (PENDING.isEmpty() && PENDING_CAPTIONS.isEmpty()) return;
+        if (PENDING.isEmpty() && PENDING_PAINTED.isEmpty()) return;
+        PENDING.sort(BY_TEXTURE);
         //? if >=26.2 {
         /*Minecraft mc = Minecraft.getInstance();
         if (staged == null) staged = new StagedVertexBuffer(() -> "Soundstage screen overlay", 1 << 16);
@@ -99,37 +98,19 @@ public final class ScreenOverlay {
         stack.pushMatrix();
         try {
             stack.set(modelView);
+            ResourceLocation batched = null;
+            VertexConsumer consumer = null;
             for (Picture picture : PENDING) {
-                VertexConsumer consumer =
-                        staged.getVertexBuilder(stage(SoundstageRenderTypes.screenOverlay(picture.texture())));
-                float[] xyz = picture.xyz();
-                float[] uv = picture.uv();
-                for (int i = 0; i < 4; i++) {
-                    consumer.addVertex(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]).setUv(uv[i * 2], uv[i * 2 + 1]);
+                if (!picture.texture().equals(batched)) {
+                    batched = picture.texture();
+                    consumer = staged.getVertexBuilder(stage(SoundstageRenderTypes.screenOverlay(batched)));
                 }
+                corners(consumer, picture);
             }
-            for (Caption caption : PENDING_CAPTIONS) {
-                GLYPH_DRAWS.clear();
-                //? if >=26.3 {
-                /^net.minecraft.client.gui.font.TextRenderable box =
-                        ScreenBlockEntityRenderer.captionBackground(mc.font, mc.font.width(caption.text()));
-                box.render(caption.matrix(), staged.getVertexBuilder(
-                        GLYPH_DRAWS.computeIfAbsent(box.renderType(Font.DisplayMode.NORMAL), ScreenOverlay::stage)),
-                        RenderLight.FULL_BRIGHT, false);
-                ^///?} else {
-                ScreenBlockEntityRenderer.captionBox(caption.matrix(),
-                        staged.getVertexBuilder(stage(SoundstageRenderTypes.textBackground())),
-                        mc.font.width(caption.text()));
-                //?}
-                mc.font.prepareText(caption.text(), 0, 0, caption.color(), false, false, 0)
-                        .visit(new Font.GlyphVisitor() {
-                    @Override
-                    public void acceptRenderable(net.minecraft.client.gui.font.TextRenderable glyph) {
-                        net.minecraft.client.renderer.RenderType type = glyph.renderType(Font.DisplayMode.NORMAL);
-                        StagedVertexBuffer.Draw draw = GLYPH_DRAWS.computeIfAbsent(type, ScreenOverlay::stage);
-                        glyph.render(caption.matrix(), staged.getVertexBuilder(draw), RenderLight.FULL_BRIGHT, false);
-                    }
-                });
+            for (Painted caption : PENDING_PAINTED) {
+                Overprint.draw(caption.matrix(), staged.getVertexBuilder(
+                        stage(SoundstageRenderTypes.caption(caption.quad().texture()))), caption.quad(),
+                        caption.argb());
             }
             staged.upload();
             for (int i = 0; i < STAGED_DRAWS.size(); i++) {
@@ -137,12 +118,13 @@ public final class ScreenOverlay {
                 if (info == null) continue;
                 //? if >=26.3 {
                 /^var target = mc.gameRenderer.mainRenderTarget();
+                var prepared = STAGED_TYPES.get(i).prepare();
                 try (var pass = RenderSystem.getDevice().createCommandEncoder()
                         .createRenderPass(() -> "Soundstage screen overlay",
                         target.getColorTextureView(), java.util.Optional.empty(),
                         target.hasDepth() ? target.getDepthTextureView() : null, java.util.OptionalDouble.empty())) {
                     RenderSystem.bindDefaultUniforms(pass);
-                    STAGED_TYPES.get(i).prepare().drawFromBuffer(info, pass);
+                    prepared.drawFromBuffer(info, pass);
                 }
                 ^///?} else {
                 STAGED_TYPES.get(i).prepare().drawFromBuffer(info);
@@ -151,10 +133,9 @@ public final class ScreenOverlay {
         } finally {
             STAGED_TYPES.clear();
             STAGED_DRAWS.clear();
-            GLYPH_DRAWS.clear();
             staged.endFrame();
             PENDING.clear();
-            PENDING_CAPTIONS.clear();
+            PENDING_PAINTED.clear();
             stack.popMatrix();
         }
         *///?} else if >=1.21.11 {
@@ -163,29 +144,29 @@ public final class ScreenOverlay {
         stack.pushMatrix();
         try {
             stack.set(modelView);
+            ResourceLocation batched = null;
+            BufferBuilder builder = null;
             for (Picture picture : PENDING) {
-                BufferBuilder builder =
-                        Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-                float[] xyz = picture.xyz();
-                float[] uv = picture.uv();
-                for (int i = 0; i < 4; i++) {
-                    builder.addVertex(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]).setUv(uv[i * 2], uv[i * 2 + 1]);
+                if (!picture.texture().equals(batched)) {
+                    if (builder != null) SoundstageRenderTypes.screenOverlay(batched).draw(builder.buildOrThrow());
+                    batched = picture.texture();
+                    builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
                 }
-                SoundstageRenderTypes.screenOverlay(picture.texture()).draw(builder.buildOrThrow());
+                corners(builder, picture);
             }
-            if (!PENDING_CAPTIONS.isEmpty()) {
+            if (builder != null) SoundstageRenderTypes.screenOverlay(batched).draw(builder.buildOrThrow());
+            if (!PENDING_PAINTED.isEmpty()) {
                 MultiBufferSource.BufferSource text = mc.renderBuffers().bufferSource();
-                for (Caption caption : PENDING_CAPTIONS) {
-                    ScreenBlockEntityRenderer.captionBox(caption.matrix(),
-                            text.getBuffer(SoundstageRenderTypes.textBackground()), mc.font.width(caption.text()));
-                    mc.font.drawInBatch(caption.text(), 0, 0, caption.color(), false, caption.matrix(),
-                            text, Font.DisplayMode.NORMAL, 0, RenderLight.FULL_BRIGHT);
+                for (Painted caption : PENDING_PAINTED) {
+                    Overprint.draw(caption.matrix(),
+                            text.getBuffer(SoundstageRenderTypes.caption(caption.quad().texture())),
+                            caption.quad(), caption.argb());
                 }
                 text.endBatch();
             }
         } finally {
             PENDING.clear();
-            PENDING_CAPTIONS.clear();
+            PENDING_PAINTED.clear();
             stack.popMatrix();
         }
         *///?} else {
@@ -215,54 +196,61 @@ public final class ScreenOverlay {
             RenderSystem.enableDepthTest();
             RenderSystem.depthFunc(GL11.GL_LEQUAL);
             RenderSystem.depthMask(false);
-            RenderSystem.disableBlend();
+            RenderSystem.enableBlend();
+            RenderSystem.blendFunc(GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
             RenderSystem.enableCull();
             RenderSystem.enablePolygonOffset();
             RenderSystem.polygonOffset(-1f, -4f);
-            RenderSystem.setShader(GameRenderer::getPositionTexShader);
+            RenderSystem.setShader(SoundstageRenderTypes::videoShader);
             RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+            FogRenderer.setupNoFog();
 
-            for (Picture picture : PENDING) {
-                AbstractTexture texture = mc.getTextureManager().getTexture(picture.texture());
-                RenderSystem.setShaderTexture(0, picture.texture());
+            List<Picture> pictures = SoundstageRenderTypes.videoEdgesReady() ? PENDING : List.of();
+            for (int first = 0; first < pictures.size(); ) {
+                ResourceLocation batched = pictures.get(first).texture();
+                AbstractTexture texture = mc.getTextureManager().getTexture(batched);
+                RenderSystem.setShaderTexture(0, batched);
                 texture.setFilter(true, true);
-                float[] xyz = picture.xyz();
-                float[] uv = picture.uv();
+                int end = first;
+                while (end < pictures.size() && pictures.get(end).texture().equals(batched)) end++;
                 //? if >=1.21 {
                 BufferBuilder builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS,
-                        DefaultVertexFormat.POSITION_TEX);
-                for (int i = 0; i < 4; i++) {
-                    builder.addVertex(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]).setUv(uv[i * 2], uv[i * 2 + 1]);
-                }
+                        DefaultVertexFormat.BLOCK);
+                for (int i = first; i < end; i++) corners(builder, pictures.get(i));
                 BufferUploader.drawWithShader(builder.buildOrThrow());
                 //?} else {
                 /*BufferBuilder builder = Tesselator.getInstance().getBuilder();
-                builder.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-                for (int i = 0; i < 4; i++) {
-                    builder.vertex(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]).uv(uv[i * 2], uv[i * 2 + 1]).endVertex();
+                builder.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
+                for (int p = first; p < end; p++) {
+                    float[] xyz = pictures.get(p).xyz();
+                    float[] uv = pictures.get(p).uv();
+                    int[] light = pictures.get(p).light();
+                    for (int i = 0; i < 4; i++) {
+                        builder.vertex(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]).color(255, 255, 255, 255)
+                                .uv(uv[i * 2], uv[i * 2 + 1]).uv2(light[i]).normal(0f, 0f, 1f).endVertex();
+                    }
                 }
                 BufferUploader.drawWithShader(builder.end());
                 *///?}
+                first = end;
             }
 
-            if (!PENDING_CAPTIONS.isEmpty()) {
+            if (!PENDING_PAINTED.isEmpty()) {
                 RenderSystem.polygonOffset(0f, 0f);
                 RenderSystem.enableBlend();
                 RenderSystem.defaultBlendFunc();
                 MultiBufferSource.BufferSource textBuffer = mc.renderBuffers().bufferSource();
-                for (Caption caption : PENDING_CAPTIONS) {
+                for (Painted caption : PENDING_PAINTED) {
                     //? if <1.21 {
-                    /*var box = com.mojang.blaze3d.vertex.VertexConsumer.of(
-                            textBuffer.getBuffer(SoundstageRenderTypes.textBackground()));
-                    ScreenBlockEntityRenderer.captionBox(caption.matrix(), box, mc.font.width(caption.text()));
-                    box.finish();
+                    /*var quad = com.mojang.blaze3d.vertex.VertexConsumer.of(
+                            textBuffer.getBuffer(SoundstageRenderTypes.caption(caption.quad().texture())));
+                    Overprint.draw(caption.matrix(), quad, caption.quad(), caption.argb());
+                    quad.finish();
                     *///?} else {
-                    ScreenBlockEntityRenderer.captionBox(caption.matrix(),
-                            textBuffer.getBuffer(SoundstageRenderTypes.textBackground()),
-                            mc.font.width(caption.text()));
+                    Overprint.draw(caption.matrix(),
+                            textBuffer.getBuffer(SoundstageRenderTypes.caption(caption.quad().texture())),
+                            caption.quad(), caption.argb());
                     //?}
-                    mc.font.drawInBatch(caption.text(), 0, 0, caption.color(), false, caption.matrix(),
-                            textBuffer, Font.DisplayMode.NORMAL, 0, RenderLight.FULL_BRIGHT);
                 }
                 textBuffer.endBatch();
                 RenderSystem.disableBlend();
@@ -270,10 +258,12 @@ public final class ScreenOverlay {
             }
         } finally {
             PENDING.clear();
-            PENDING_CAPTIONS.clear();
+            PENDING_PAINTED.clear();
             RenderSystem.polygonOffset(0f, 0f);
             RenderSystem.disablePolygonOffset();
             RenderSystem.depthMask(true);
+            RenderSystem.disableBlend();
+            RenderSystem.defaultBlendFunc();
             //? if >=1.21 {
             stack.popMatrix();
             //?} else {
@@ -284,4 +274,16 @@ public final class ScreenOverlay {
         }
         //?}
     }
+
+    //? if >=1.21 {
+    private static void corners(VertexConsumer consumer, Picture picture) {
+        float[] xyz = picture.xyz();
+        float[] uv = picture.uv();
+        int[] light = picture.light();
+        for (int i = 0; i < 4; i++) {
+            consumer.addVertex(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]).setColor(-1).setUv(uv[i * 2], uv[i * 2 + 1])
+                    .setLight(light[i]).setNormal(0f, 0f, 1f);
+        }
+    }
+    //?}
 }

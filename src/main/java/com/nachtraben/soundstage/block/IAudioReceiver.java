@@ -1,9 +1,14 @@
 package com.nachtraben.soundstage.block;
 
+import com.nachtraben.soundstage.audio.link.MemberSource;
+import com.nachtraben.soundstage.audio.PortableAudio;
+import com.nachtraben.soundstage.audio.ControlRange;
+import com.nachtraben.soundstage.core.LockRule;
+import com.nachtraben.soundstage.core.dsp.SpeakerCrossovers;
 import com.nachtraben.soundstage.core.video.SubtitleChoice;
 import dev.armadeus.armalib.platform.Operators;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.entity.Entity;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import org.jetbrains.annotations.Nullable;
 
@@ -15,32 +20,95 @@ public interface IAudioReceiver {
     int MAX_VOLUME = 200;
     int LAVAPLAYER_MAX_VOLUME = 100;
     int DEFAULT_VOLUME = 50;
-    int CONTROL_RANGE = 96;
 
-    static boolean withinControlRange(Entity player, BlockPos pos) {
-        return player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5)
-                <= (double) CONTROL_RANGE * CONTROL_RANGE;
+    // The server's one rule for using a receiver (ControlReach); a carried speaker only in its holder's hands.
+    static boolean withinControlRange(ServerPlayer player, BlockPos pos) {
+        if (PortableAudio.isVirtualPos(pos)) {
+            return PortableAudio.heldBy(player, pos);
+        }
+        return ControlRange.allows(player, pos);
     }
 
-    String getCurrentTrackData();
-    void setCurrentTrackData(String data);
-    long getCurrentTrackPosition();
-    void setCurrentTrackPosition(long position);
-    List<String> getQueueData();
-    void setQueueData(List<String> data);
+    // The state both kinds of receiver keep, and what a change to it does: it is saved, and sent when clients show it.
+    ReceiverState receiverState();
+
+    void receiverChanged(boolean sendToClients);
+
+    default String getCurrentTrackData() {
+        return receiverState().currentTrackData();
+    }
+
+    default void setCurrentTrackData(String data) {
+        receiverState().setCurrentTrackData(data);
+        receiverChanged(false);
+    }
+
+    default long getCurrentTrackPosition() {
+        return receiverState().currentTrackPosition();
+    }
+
+    default void setCurrentTrackPosition(long position) {
+        receiverState().setCurrentTrackPosition(position);
+        receiverChanged(false);
+    }
+
+    default boolean isQueueResumes() {
+        return receiverState().queueResumes();
+    }
+
+    default void setQueueResumes(boolean resumes) {
+        receiverState().setQueueResumes(resumes);
+    }
+
+    default List<String> getQueueData() {
+        return receiverState().queueData();
+    }
+
+    default void setQueueData(List<String> data) {
+        receiverState().setQueueData(data);
+        receiverChanged(false);
+    }
+
     boolean isPlaying();
+
     void setPlaying(boolean playing);
-    int getVolume();
-    void setVolume(int volume);
-    int getLoopMode();
-    void setLoopMode(int mode);
-    boolean isShuffle();
-    void setShuffle(boolean shuffle);
+
+    default int getVolume() {
+        return receiverState().volume();
+    }
+
+    default void setVolume(int volume) {
+        if (receiverState().setVolume(volume)) receiverChanged(true);
+    }
+
+    default int getLoopMode() {
+        return receiverState().loopMode();
+    }
+
+    default void setLoopMode(int mode) {
+        if (receiverState().setLoopMode(mode)) receiverChanged(true);
+    }
+
+    default boolean isShuffle() {
+        return receiverState().shuffle();
+    }
+
+    default void setShuffle(boolean shuffle) {
+        if (receiverState().setShuffle(shuffle)) receiverChanged(true);
+    }
+
     List<BlockPos> getSpeakers();
 
-    boolean isLocked();
+    // What it plays through, as the server delivers it.
+    MemberSource members();
 
-    void setLocked(boolean locked);
+    default boolean isLocked() {
+        return receiverState().locked();
+    }
+
+    default void setLocked(boolean locked) {
+        if (receiverState().setLocked(locked)) receiverChanged(true);
+    }
 
     default boolean isPictureEnabled() {
         return true;
@@ -49,26 +117,46 @@ public interface IAudioReceiver {
     default void setPictureEnabled(boolean pictureEnabled) {
     }
 
-    boolean isLevelling();
+    default int getCrossoverHz() {
+        return SpeakerCrossovers.DEFAULT_HZ;
+    }
 
-    SubtitleChoice.Memory audioChoices();
+    default void setCrossoverHz(int hz) {
+    }
+
+    default boolean isLevelling() {
+        return receiverState().levelling();
+    }
+
+    default void setLevelling(boolean levelling) {
+        if (receiverState().setLevelling(levelling)) receiverChanged(true);
+    }
+
+    default SubtitleChoice.Memory audioChoices() {
+        return receiverState().audioChoices();
+    }
 
     @Nullable
-    String audioLanguage();
+    default String audioLanguage() {
+        return receiverState().audioLanguage();
+    }
 
-    void setAudioLanguage(@Nullable String language);
-
-    void setLevelling(boolean levelling);
+    default void setAudioLanguage(@Nullable String language) {
+        if (receiverState().setAudioLanguage(language)) receiverChanged(true);
+    }
 
     @Nullable
-    UUID getOwnerUUID();
+    default UUID getOwnerUUID() {
+        return receiverState().ownerUUID();
+    }
 
-    void setOwnerUUID(@Nullable UUID uuid);
+    default void setOwnerUUID(@Nullable UUID uuid) {
+        receiverState().setOwnerUUID(uuid);
+        receiverChanged(false);
+    }
 
     default boolean mayControl(@Nullable UUID playerId, boolean operator) {
-        if (!isLocked() || operator) return true;
-        UUID owner = getOwnerUUID();
-        return owner != null && owner.equals(playerId);
+        return LinkLock.of(this).allows(playerId, operator);
     }
 
     default boolean mayControl(Player player) {
@@ -80,8 +168,7 @@ public interface IAudioReceiver {
     }
 
     default boolean mayToggleLock(@Nullable UUID playerId, boolean operator) {
-        UUID owner = getOwnerUUID();
-        return operator || (owner != null && owner.equals(playerId));
+        return LockRule.mayToggle(getOwnerUUID(), playerId, operator);
     }
 
     default boolean mayToggleLock(Player player) {

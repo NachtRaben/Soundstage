@@ -1,7 +1,7 @@
 package com.nachtraben.soundstage.audio;
 
-import com.nachtraben.soundstage.core.LiveInputBuffer;
-import com.nachtraben.soundstage.core.OpusCodec;
+import com.nachtraben.soundstage.api.LiveEnd;
+import com.nachtraben.soundstage.api.LiveFeed;
 import com.sedmelluq.discord.lavaplayer.filter.AudioPipeline;
 import com.sedmelluq.discord.lavaplayer.filter.AudioPipelineFactory;
 import com.sedmelluq.discord.lavaplayer.filter.PcmFormat;
@@ -10,23 +10,36 @@ import com.sedmelluq.discord.lavaplayer.track.AudioTrackInfo;
 import com.sedmelluq.discord.lavaplayer.track.BaseAudioTrack;
 import com.sedmelluq.discord.lavaplayer.track.playback.AudioFrameBuffer;
 import com.sedmelluq.discord.lavaplayer.track.playback.LocalAudioTrackExecutor;
+import dev.armadeus.armalib.audio.opus.OpusCodec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-public final class LiveInputTrack extends BaseAudioTrack {
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+public class LiveInputTrack extends BaseAudioTrack {
+
+    // The title Soundstage gives a share with none; a player's game shows it in their language.
+    public static final String DEFAULT_TITLE = "Live audio";
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Soundstage");
 
     private static final int MAX_FRAMES_AHEAD = 3;
 
+    private static final int FORWARD_RETAINED = 64;
+
+    private static final long FRAME_MILLIS = OpusCodec.FRAME_SIZE * 1000L / OpusCodec.SAMPLE_RATE;
+
     private final LiveInputSession session;
 
-    LiveInputTrack(LiveInputSession session) {
-        this(new AudioTrackInfo("Live audio", session.sharerName(), Long.MAX_VALUE,
-                "soundstage-live:" + session.id(), true, null, null, null), session);
+    private final Map<Long, byte[]> forwarded = new ConcurrentHashMap<>();
+
+    LiveInputTrack(LiveInputSession session, String title) {
+        this(new AudioTrackInfo(title == null || title.isBlank() ? DEFAULT_TITLE : title, session.sharerName(),
+                Long.MAX_VALUE, "soundstage-live:" + session.id(), true, null, null, null), session);
     }
 
-    private LiveInputTrack(AudioTrackInfo info, LiveInputSession session) {
+    LiveInputTrack(AudioTrackInfo info, LiveInputSession session) {
         super(info);
         this.session = session;
     }
@@ -35,42 +48,50 @@ public final class LiveInputTrack extends BaseAudioTrack {
         return session;
     }
 
+    public byte[] takeForwarded(long timecodeMillis) {
+        return forwarded.remove(timecodeMillis);
+    }
+
     @Override
     public void process(LocalAudioTrackExecutor executor) throws Exception {
-        LiveInputBuffer buffer = session.buffer();
-        buffer.rejoinEdge();
+        LiveFeed feed = session.feed();
         short[] silence = new short[OpusCodec.FRAME_SIZE * OpusCodec.CHANNELS];
-        OpusCodec.Decoder decoder = new OpusCodec.Decoder();
+        forwarded.clear();
         AudioPipeline pipeline = AudioPipelineFactory.create(executor.getProcessingContext(),
                 new PcmFormat(OpusCodec.CHANNELS, OpusCodec.SAMPLE_RATE));
         try {
+            feed.rejoin();
             executor.executeProcessingLoop(() -> {
                 AudioFrameBuffer ahead = executor.getAudioBuffer();
-                while (!session.isEnded()) {
-                    if (buffer.idle(System.nanoTime())) {
-                        session.end(LiveInputSession.End.WENT_QUIET);
+                long frame = 0;
+                while (!session.ended()) {
+                    if (feed.wentQuiet(System.nanoTime())) {
+                        session.end(LiveEnd.WENT_QUIET);
                         break;
                     }
                     if (ahead.getFullCapacity() - ahead.getRemainingCapacity() >= MAX_FRAMES_AHEAD) {
                         Thread.sleep(10);
                         continue;
                     }
-                    byte[] packet = buffer.poll();
-                    short[] pcm = packet == null ? null : decoder.decodeSamples(packet);
-                    if (pcm == null || pcm.length != silence.length) pcm = silence;
-                    pipeline.process(pcm, 0, pcm.length);
+                    long timecode = frame * FRAME_MILLIS;
+                    byte[] packet = feed instanceof StampedFeed stamped ? stamped.poll(timecode) : feed.poll();
+                    if (packet != null && packet.length > LiveFeed.MAX_PACKET_BYTES) packet = null;
+                    if (packet != null) forwarded.put(timecode, packet);
+                    forwarded.remove(timecode - FORWARD_RETAINED * FRAME_MILLIS);
+                    pipeline.process(silence, 0, silence.length);
+                    frame++;
                 }
             }, null);
         } catch (Exception e) {
-            if (!session.isEnded()) {
-                LOGGER.warn("Share from {} on receiver {} could not be played", session.sharerName(),
-                        session.pos(), e);
-                session.end(LiveInputSession.End.FAILED);
+            if (!session.ended()) {
+                LOGGER.warn("{} on receiver {} could not be played", session.describe(),
+                        session.pos().toShortString(), e);
+                session.end(LiveEnd.FAILED);
             }
             throw e;
         } finally {
             pipeline.close();
-            decoder.close();
+            forwarded.clear();
         }
     }
 

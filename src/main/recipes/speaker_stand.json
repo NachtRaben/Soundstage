@@ -1,0 +1,15 @@
+{
+  "unlock": "minecraft:iron_ingot",
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "B": "minecraft:iron_bars"
+  },
+  "pattern": [
+    " I ",
+    " B ",
+    "III"
+  ],
+  "result": { "count": 2, "id": "soundstage:speaker_stand" }
+}

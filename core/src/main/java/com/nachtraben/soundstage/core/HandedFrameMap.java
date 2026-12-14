@@ -6,12 +6,11 @@ import java.util.Iterator;
 
 public final class HandedFrameMap {
 
-    public static final int FRAME_SAMPLES = 960;
-
     static final int HISTORY_FRAMES = PcmRing.MAX_OUTPUT_LATENCY_FRAMES + 3;
 
     static final int MAX_STRETCHES = 128;
 
+    // A frame of silence or a frozen pad: it holds no content, only a group position.
     private static final long NO_CONTENT = Long.MIN_VALUE;
 
     private static final class Buffer {
@@ -56,10 +55,6 @@ public final class HandedFrameMap {
     private double locatedContentSample = Double.NaN;
     private double locatedDelayFrames = Double.NaN;
 
-    public void produceContent(long sequence, long groupFrame) {
-        append(groupFrame, sequence, true);
-    }
-
     public void hold(long sequence, long groupFrame) {
         holding = true;
         heldContent = sequence;
@@ -92,7 +87,7 @@ public final class HandedFrameMap {
             handedEndGroup = pendingGroup[last] + (pendingAdvances[last] ? 1 : 0);
         }
         pendingCount = 0;
-        return (long) frames * FRAME_SAMPLES == samples;
+        return (long) frames * AudibleClock.FRAME_SAMPLES == samples;
     }
 
     public boolean retired(int count) {
@@ -121,7 +116,7 @@ public final class HandedFrameMap {
     }
 
     public double handedEndSample() {
-        return anyHanded ? handedEndGroup * (double) FRAME_SAMPLES : Double.NaN;
+        return anyHanded ? handedEndGroup * (double) AudibleClock.FRAME_SAMPLES : Double.NaN;
     }
 
     public boolean locate(double queueOffset) {
@@ -132,20 +127,21 @@ public final class HandedFrameMap {
         double remaining = Math.max(0.0, queueOffset);
         for (Buffer buffer : queued) {
             if (remaining < buffer.samples && buffer.frames > 0) {
-                int frame = Math.min(buffer.frames - 1, (int) (remaining / FRAME_SAMPLES));
-                double within = remaining - (double) frame * FRAME_SAMPLES;
+                int frame = Math.min(buffer.frames - 1, (int) (remaining / AudibleClock.FRAME_SAMPLES));
+                double within = remaining - (double) frame * AudibleClock.FRAME_SAMPLES;
                 long group = buffer.group[frame];
                 long content = buffer.content[frame];
-                locatedGroupSample = group * (double) FRAME_SAMPLES + (buffer.advances[frame] ? within : 0.0);
+                locatedGroupSample = group * (double) AudibleClock.FRAME_SAMPLES
+                        + (buffer.advances[frame] ? within : 0.0);
                 locatedContentSample = content == NO_CONTENT
-                        ? Double.NaN : content * (double) FRAME_SAMPLES + within;
+                        ? Double.NaN : content * (double) AudibleClock.FRAME_SAMPLES + within;
                 locatedDelayFrames = delayOf(group, content);
                 forgetStretchesBefore(group - HISTORY_FRAMES);
                 return true;
             }
             remaining -= buffer.samples;
         }
-        locatedGroupSample = handedEndGroup * (double) FRAME_SAMPLES;
+        locatedGroupSample = handedEndGroup * (double) AudibleClock.FRAME_SAMPLES;
         locatedContentSample = Double.NaN;
         locatedDelayFrames = Double.NaN;
         forgetStretchesBefore(handedEndGroup - HISTORY_FRAMES);
@@ -170,7 +166,7 @@ public final class HandedFrameMap {
             double[] delay = new double[stretchCount];
             for (int i = 0; i < stretchCount; i++) {
                 int at = (stretchOldest + i) % MAX_STRETCHES;
-                from[i] = stretchStart[at] * (double) FRAME_SAMPLES;
+                from[i] = stretchStart[at] * (double) AudibleClock.FRAME_SAMPLES;
                 delay[i] = stretchDelay[at];
             }
             heardDelays = new HeardDelays(from, delay);
@@ -184,16 +180,16 @@ public final class HandedFrameMap {
         for (Buffer buffer : queued) {
             for (int frame = 0; frame < buffer.frames; frame++) {
                 if (buffer.advances[frame]) {
-                    double start = buffer.group[frame] * (double) FRAME_SAMPLES;
+                    double start = buffer.group[frame] * (double) AudibleClock.FRAME_SAMPLES;
                     if (first && groupSample < start) return Double.NaN;
                     first = false;
-                    if (groupSample < start + FRAME_SAMPLES) {
+                    if (groupSample < start + AudibleClock.FRAME_SAMPLES) {
                         return offset + Math.max(0.0, groupSample - start);
                     }
                 }
-                offset += FRAME_SAMPLES;
+                offset += AudibleClock.FRAME_SAMPLES;
             }
-            offset += buffer.samples - (double) buffer.frames * FRAME_SAMPLES;
+            offset += buffer.samples - (double) buffer.frames * AudibleClock.FRAME_SAMPLES;
         }
         return Double.NaN;
     }

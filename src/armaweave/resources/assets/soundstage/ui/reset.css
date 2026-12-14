@@ -1,0 +1,7 @@
+:root { font-size: 8px; line-height: 9px; color: var(--text) }
+*, ::before, ::after { box-sizing: border-box }
+p, h1, h2, h3, h4, h5, h6, ul, ol, dl, blockquote, figure, pre, hr, fieldset { margin: 0 }
+html, body { margin: 0 }
+h1 { font-size: 16px; line-height: 18px } h2, h3, h4, h5, h6 { font-size: 8px; font-weight: bold }
+h3 { color: var(--muted) }
+img { display: inline-block }

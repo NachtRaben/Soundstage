@@ -1,0 +1,25 @@
+<div class="pg">
+<div class="head-row">
+    <div class="back press" id="back"><img class="i24" src="icon:arrow-left"></div>
+    <div class="ptitle">{$t.gui.soundstage.hive.news.title}</div>
+</div>
+<div class="empty" if="!hasNews">{$t.gui.soundstage.hive.news.empty}</div>
+<div class="news-body" if="hasNews">
+<div class="news-list scroll" id="news-list">
+    <div class="col">
+        <div class="news-row press" each="n, i in news" id="news-item-{i}" class:sel="i == newsIndex">
+            <include src="news-row.html"></include>
+        </div>
+    </div>
+</div>
+<div class="news-pane scroll" if="newsShown != null">
+<div class="card news-detail" id="news-detail">
+    <div class="row" style="gap: 8px"><span class="au">{newsShown.author}</span><span class="when">{newsShown.date}</span></div>
+    <div class="col post">
+        <div each="l in newsShown.lines" class="{l.kind}">{l.text}</div>
+    </div>
+    <div class="link press" id="news-link" if="newsShown.link != ''" style="margin-top: 12px">{$t.gui.soundstage.hive.listen.read_more}</div>
+</div>
+</div>
+</div>
+</div>

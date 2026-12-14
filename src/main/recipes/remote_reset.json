@@ -1,4 +1,5 @@
 {
+  "unlock": "soundstage:remote",
   "type": "minecraft:crafting_shapeless",
   "category": "equipment",
   "ingredients": [

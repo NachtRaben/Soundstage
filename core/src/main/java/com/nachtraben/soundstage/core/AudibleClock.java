@@ -4,9 +4,13 @@ import java.util.Arrays;
 
 public final class AudibleClock {
 
-    public static final double NANOS_PER_FRAME = 20_000_000.0;
+    // One audio frame, 960 samples at 48 kHz: every count of frames turns into samples or time through these.
+    public static final int FRAME_SAMPLES = 960;
+    public static final long FRAME_NANOS = FRAME_SAMPLES * 1_000_000_000L / 48_000;
+    public static final long FRAME_MILLIS = FRAME_NANOS / 1_000_000L;
+    public static final double NANOS_PER_FRAME = FRAME_NANOS;
 
-    public static final double SAMPLES_PER_FRAME = 960.0;
+    public static final double SAMPLES_PER_FRAME = FRAME_SAMPLES;
 
     private static final double SAMPLES_PER_NANO = SAMPLES_PER_FRAME / NANOS_PER_FRAME;
 
@@ -38,8 +42,31 @@ public final class AudibleClock {
     private long lastPumpMoveNanos;
     private double fillLeadFrames = Double.NaN;
     private Source source = Source.SILENT;
+    private double lastValue = SILENT;
+    private boolean holding;
+    private boolean awaitingPump;
 
     public double sample(long nowNanos, Reading reading) {
+        return sample(nowNanos, reading, false);
+    }
+
+    // The device clock only moves while the mixer runs; DeviceClockMap keeps the envelope of its sawtooth readings.
+    // A paused sound engine is silent: the reading holds where it stopped, and after it reads again from the next pump.
+    public double sample(long nowNanos, Reading reading, boolean enginePaused) {
+        if (enginePaused) {
+            holding = true;
+            return lastValue;
+        }
+        if (holding) {
+            holding = false;
+            anchored = false;
+            awaitingPump = true;
+        }
+        lastValue = read(nowNanos, reading);
+        return lastValue;
+    }
+
+    private double read(long nowNanos, Reading reading) {
         long pumped = reading.pumped();
         if (pumped == -1) {
             reset();
@@ -49,11 +76,12 @@ public final class AudibleClock {
         if (pumpMoved) {
             lastPumped = pumped;
             lastPumpMoveNanos = nowNanos;
-        } else if (nowNanos - lastPumpMoveNanos > PUMP_STALL_NANOS) {
+        } else if (awaitingPump || nowNanos - lastPumpMoveNanos > PUMP_STALL_NANOS) {
             anchored = false;
             source = Source.SILENT;
             return SILENT;
         }
+        awaitingPump = false;
 
         Source previous = source;
         double target;

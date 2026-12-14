@@ -1,0 +1,99 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="fonts.css">
+    <link rel="stylesheet" href="theme.css">
+    <link rel="stylesheet" href="receiver.css">
+    <link rel="stylesheet" href="speaker.css">
+    <link rel="stylesheet" href="canvas.css">
+</head>
+<body>
+<div class="screen">
+    <div class="panel fill display-menu" role="dialog" aria-label="{$t.gui.soundstage.display}">
+        <header>
+            <img src="icon:display" alt="">
+            <span class="title">{$t('gui.soundstage.page.common.display_size', width, height)}</span>
+            <span class="grow"></span>
+            <button class="icon" onclick="close" title="{$t.gui.soundstage.receiver.close}" aria-label="{$t.gui.soundstage.receiver.close}"><img src="icon:close" alt=""></button>
+        </header>
+        <div class="body">
+            <nav class="side">
+                <button class:active="tab == 'display'" onclick="tab('display')" title="{$t.gui.soundstage.display.this_display}">
+                    <img src="icon:display" alt=""><span class="label">{$t.gui.soundstage.display.this_display}</span></button>
+                <div class="side-label">{$t.gui.soundstage.page.common.just_for_you}</div>
+                <button class:active="tab == 'visualizer'" onclick="tab('visualizer')" title="{$t.gui.soundstage.display.visualizer}">
+                    <img src="icon:music" alt=""><span class="label">{$t.gui.soundstage.display.visualizer}</span></button>
+                <button class:active="tab == 'subtitles'" onclick="tab('subtitles')" title="{$t.gui.soundstage.receiver.subtitles}">
+                    <img src="icon:captions" alt=""><span class="label">{$t.gui.soundstage.receiver.subtitles}</span></button>
+                <button class:active="tab == 'decoders'" class:attention="setupNeeded" onclick="tab('decoders')" title="{$t.gui.soundstage.page.decoders.title}">
+                    <img src="icon:sliders" alt=""><span class="label">{$t.gui.soundstage.page.decoders.title}</span></button>
+            </nav>
+            <main class="content fade">
+                <div class="page scroll" if="tab == 'display'">
+                    <div class="page-head">
+                        <div>
+                            <h2>{$t.gui.soundstage.display.this_display}</h2>
+                            <p class="muted">{$t.gui.soundstage.page.display.shared_hint}</p>
+                        </div>
+                    </div>
+                    <div class="callout" if="stopped">
+                        <div>{$t.gui.soundstage.page.display.too_slow_for_this_video}</div>
+                        <div class="dim">{$t.gui.soundstage.page.display.picture_stopped_sound_plays}</div>
+                        <button class="pill primary" onclick="tab('decoders')">{$t.gui.soundstage.page.display.faster_video_options}</button>
+                    </div>
+                    <div class="callout" if="setupNeeded">
+                        <div>{$t.gui.soundstage.page.display.this_computer_can_t_show_video_yet}</div>
+                        <div class="dim">{$t.gui.soundstage.page.display.no_decoder_hint}</div>
+                        <button class="pill primary" onclick="tab('decoders')">{$t.gui.soundstage.page.display.set_up_video}</button>
+                    </div>
+                    <section class="tile">
+                        <div class="line"><span class="muted">{link}</span>
+                            <button class="link danger" if="linked && editable" onclick="unlink"
+                                            title="{$t.gui.soundstage.receiver.unlink_display}">{$t.gui.soundstage.display.unlink}</button>
+                            <button class="pill" if="linked" onclick="openReceiver">{$t.gui.soundstage.speaker.open_receiver}</button></div>
+                        <div class="line"><span title="{$t.gui.soundstage.page.display.fit_fill_hint}">{$t.gui.soundstage.receiver.picture}</span>
+                            <div class="segmented small" if="editable">
+                                <button class:active="fit == 'Fit'" onclick="fit('Fit')">{$t.gui.soundstage.display.picture.fit}</button>
+                                <button class:active="fit == 'Fill'" onclick="fit('Fill')">{$t.gui.soundstage.display.picture.fill}</button>
+                            </div>
+                            <span class="ro-value" if="!editable">{fit == 'Fill' ? $t('gui.soundstage.display.picture.fill') : $t('gui.soundstage.display.picture.fit')}</span></div>
+                        <p class="muted hint" if="!editable && linked"><img class="inline-icon" src="icon:lock" alt="">{$t.gui.soundstage.page.common.locked_readonly}</p>
+                    </section>
+                </div>
+
+                <div class="page scroll" if="tab == 'visualizer'">
+                    <div class="page-head">
+                        <div>
+                            <h2>{$t.gui.soundstage.display.visualizer}</h2>
+                        </div>
+                    </div>
+                    <p class="muted">{$t.gui.soundstage.page.display.visualizer_hint}</p>
+                    <include src="display-visualizer-tiles.html"></include>
+                </div>
+
+                <div class="page scroll" if="tab == 'subtitles'">
+                    <div class="page-head">
+                        <div>
+                            <h2>{$t.gui.soundstage.receiver.subtitles}</h2>
+                        </div>
+                    </div>
+                    <section class="tile">
+                        <include src="subtitle-lines.html"></include>
+                    </section>
+                </div>
+
+                <div class="page scroll" if="tab == 'decoders'">
+                    <div class="page-head">
+                        <div>
+                            <h2>{$t.gui.soundstage.page.decoders.title}</h2>
+                        </div>
+                    </div>
+                    <include src="decoders-part.html"></include>
+                </div>
+            </main>
+        </div>
+    </div>
+</div>
+</body>
+</html>

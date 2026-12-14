@@ -1,22 +1,29 @@
 package com.nachtraben.soundstage.client.audio;
 
+import com.nachtraben.soundstage.core.AudibleClock;
 import com.nachtraben.soundstage.core.DeviceClockMap;
 import com.nachtraben.soundstage.core.HandedFrameMap;
+import com.nachtraben.soundstage.core.HeldFrame;
+import com.nachtraben.soundstage.core.PauseFade;
+import com.nachtraben.soundstage.core.PcmHandoff;
+import com.nachtraben.soundstage.core.ScheduledStart;
 import com.nachtraben.soundstage.core.SpeakerOutput;
 import com.nachtraben.soundstage.core.StreamSyncState;
-import com.nachtraben.soundstage.core.SurroundDownmix;
+import com.nachtraben.soundstage.core.video.StallLog;
 import net.minecraft.client.sounds.AudioStream;
+import com.nachtraben.soundstage.core.acoustics.SourceProperties;
+import com.nachtraben.soundstage.core.acoustics.StreamFilters;
+import com.nachtraben.soundstage.engine.EngineCaps;
+import com.nachtraben.soundstage.engine.SourceWriter;
 import org.lwjgl.openal.AL10;
 import org.lwjgl.openal.AL11;
-import org.lwjgl.openal.AL;
 import org.lwjgl.openal.ALC10;
 import org.lwjgl.openal.SOFTDeviceClock;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.ShortBuffer;
+import java.util.Arrays;
 import java.util.OptionalDouble;
 import javax.sound.sampled.AudioFormat;
 //? if >=1.20.5 {
@@ -26,71 +33,48 @@ import org.lwjgl.openal.SOFTSourceStartDelay;
 public class JitterAudioStream implements AudioStream {
 
     private static final long MIN_JOIN_START_LEAD_NANOS = 100_000_000L;
-    private static volatile long joinStartLeadNanos = MIN_JOIN_START_LEAD_NANOS;
-    private static volatile boolean deviceClockProbed;
-    private static volatile boolean deviceClockSupported;
-    private static volatile boolean clockReadSupported;
-    private static volatile boolean sourceLatencySupported;
+    private long lastReadNanos;
 
-    public static boolean probeDeviceClockSupport() {
-        if (deviceClockProbed) return deviceClockSupported;
-        try {
-            long context = ALC10.alcGetCurrentContext();
-            long device = context == 0L ? 0L : ALC10.alcGetContextsDevice(context);
-            sourceLatencySupported = device != 0L && AL.getCapabilities().AL_SOFT_source_latency;
-            clockReadSupported = sourceLatencySupported
-                    && ALC10.alcIsExtensionPresent(device, "ALC_SOFT_device_clock");
-            //? if >=1.20.5 {
-            deviceClockSupported = clockReadSupported
-                    && AL.getCapabilities().AL_SOFT_source_start_delay;
-            //?} else {
-            /*deviceClockSupported = false;
-            *///?}
-            if (deviceClockSupported) {
-                ALC10.alcGetError(device);
-                int refresh = ALC10.alcGetInteger(device, ALC10.ALC_REFRESH);
-                boolean refreshAnswered = ALC10.alcGetError(device) == ALC10.ALC_NO_ERROR;
-                if (refreshAnswered && refresh > 0) {
-                    joinStartLeadNanos = Math.max(MIN_JOIN_START_LEAD_NANOS, 2L * 1_000_000_000L / refresh);
-                }
-            }
-        } catch (RuntimeException | LinkageError ignored) {
-            deviceClockSupported = false;
-            clockReadSupported = false;
-            sourceLatencySupported = false;
-        }
-        deviceClockProbed = true;
-        LoggerFactory.getLogger("Soundstage").info(
-                "SOUNDSTAGE-DEVICE-CLOCK: supported={} readable={} startLeadMs={}",
-                deviceClockSupported, clockReadSupported,
-                joinStartLeadNanos / 1_000_000L);
-        return deviceClockSupported;
+    // Each answer is the running engine's, read at its start, so a restart on another device answers anew.
+    public static boolean startsByDeviceClock() {
+        return startsByDeviceClock(SpeakerFormat.caps());
     }
 
-    public static boolean probeClockReadSupport() {
-        probeDeviceClockSupport();
-        return clockReadSupported;
+    public static boolean readsDeviceClock() {
+        EngineCaps caps = SpeakerFormat.caps();
+        return caps != null && caps.clock().sourceLatency() && caps.clock().deviceClock();
     }
 
-    public static boolean probeSourceLatencySupport() {
-        probeDeviceClockSupport();
-        return sourceLatencySupported;
+    public static boolean readsSourceLatency() {
+        EngineCaps caps = SpeakerFormat.caps();
+        return caps != null && caps.clock().sourceLatency();
+    }
+
+    // Whether this engine can start a voice in step with a playing group at all; false on 1.20.1.
+    static boolean startsByDeviceClock(EngineCaps caps) {
+        //? if >=1.20.5 {
+        return caps != null && caps.clock().sourceLatency() && caps.clock().deviceClock() && caps.clock().startDelay();
+        //?} else {
+        /*return false;
+        *///?}
+    }
+
+    // Two of the device's mixing periods, so a start scheduled now never falls inside the period being mixed.
+    static long joinStartLeadNanos(EngineCaps caps) {
+        int refresh = caps == null ? 0 : caps.clock().refreshHz();
+        return refresh > 0 ? Math.max(MIN_JOIN_START_LEAD_NANOS, 2_000_000_000L / refresh) : MIN_JOIN_START_LEAD_NANOS;
     }
 
     public static boolean canAlignJoin(ClientAudioReceiver receiver) {
-        return deviceClockProbed && deviceClockSupported
-                && receiver.hasDeviceClockReference();
+        return startsByDeviceClock() && receiver.hasDeviceClockReference();
     }
 
     private final StreamSyncState sync = new StreamSyncState();
 
     private final StreamingSoundInstance soundInstance;
+    private final PcmHandoff handoff;
     private final AudioFormat format;
 
-    private static final boolean SYNC_TRACE = Boolean.getBoolean("soundstage.synctrace");
-    private int readIndex;
-    private long padTotal;
-    private long shortTotal;
 
     public long getNextSequenceToRead() {
         return sync.nextSequence();
@@ -102,7 +86,10 @@ public class JitterAudioStream implements AudioStream {
 
     public JitterAudioStream(StreamingSoundInstance soundInstance) {
         this.soundInstance = soundInstance;
-        this.format = new AudioFormat(48000f, 16, 1, true, false);
+        this.handoff = SpeakerFormat.handoff();
+        this.format = SpeakerFormat.audioFormat(handoff);
+        this.readBuffer = handoff.newReadBuffer();
+        this.held = new HeldFrame(handedFrames, handoff);
     }
 
     @Override
@@ -110,54 +97,124 @@ public class JitterAudioStream implements AudioStream {
         return format;
     }
 
-    private static final long EDGE_HOLD_MIN_QUEUED_SAMPLES = 5 * 960L;
+    // At the edge, return nothing while the engine holds this much past its playing buffer; padding spent the cushion.
+    private static final long EDGE_HOLD_MIN_QUEUED_SAMPLES = 5L * AudibleClock.FRAME_SAMPLES;
 
-    private byte[] reserve;
+    private volatile int boundSource = -1;
 
-    private boolean tailFlushed;
-
-    private boolean fadedOut = true;
-
-    private static byte[] rampedIn(byte[] frame) {
-        ByteBuffer in = ByteBuffer.wrap(frame).order(ByteOrder.LITTLE_ENDIAN);
-        byte[] out = new byte[frame.length];
-        ByteBuffer ob = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);
-        int samples = frame.length / 2;
-        for (int i = 0; i < samples; i++) {
-            ob.putShort(i * 2, (short) Math.round(in.getShort(i * 2) * (i / (double) samples)));
-        }
-        return out;
+    public void bindSource(int source) {
+        boundSource = source;
+        writeProperties(source);
+        EngineCaps caps = SpeakerFormat.caps();
+        if (caps != null) SourceWriter.noAirAbsorption(source, caps);
     }
 
-    private static ByteBuffer rampedTail(byte[] frame) {
-        ByteBuffer out = ByteBuffer.allocateDirect(frame.length);
-        out.order(ByteOrder.LITTLE_ENDIAN);
-        ByteBuffer in = ByteBuffer.wrap(frame).order(ByteOrder.LITTLE_ENDIAN);
-        int samples = frame.length / 2;
-        for (int i = 0; i < samples; i++) {
-            double gain = 1.0 - (i / (double) samples);
-            out.putShort((short) Math.round(in.getShort(i * 2) * gain));
+    // Inside the engine's own play, after any mod hooked at its start has written the source.
+    public void starting(int source) {
+        EngineCaps caps = SpeakerFormat.caps();
+        if (caps != null) SourceWriter.noAirAbsorption(source, caps);
+    }
+
+    // Each stream update: Sound Physics Remastered turns the engine's air absorption on whenever it evaluates a
+    // source, its own updates of moving sounds included.
+    public void followEnvironment(int source) {
+        if (!SoundPhysicsMods.REMASTERED) return;
+        EngineCaps caps = SpeakerFormat.caps();
+        if (caps != null) SourceWriter.noAirAbsorption(source, caps);
+    }
+
+    // The sound thread's: what the source holds of what this mod writes, and the record last written to it.
+    private SourceProperties written;
+
+    // At bind and on each stream update: a native call only when the voice's planned record has changed.
+    public void writeProperties(int source) {
+        EngineCaps caps = SpeakerFormat.caps();
+        if (caps == null) return;
+        SourceProperties next = soundInstance.properties().take();
+        if (next == null) return;
+        written = SourceWriter.write(source, next, written, caps, soundInstance.ownsCone());
+    }
+
+    // One call for every speaker of the receiver: the mixer applies it to all of them in the same update.
+    public void pauseWithGroup(int source) {
+        AL10.alSourcePausev(groupSources(source, AL10.AL_PLAYING));
+    }
+
+    // Each speaker first moves past what the engine faded out at the pause (a whole mix, 20 ms, on 1.20.1's engine), so
+    // the sound carries on where it went quiet instead of playing that again, and the group keeps its timeline.
+    public void resumeWithGroup(int source) {
+        int[] sources = groupSources(source, AL10.AL_PAUSED);
+        EngineCaps caps = SpeakerFormat.caps();
+        int faded = caps == null ? 0 : PauseFade.sourceSamples(caps.clock().pauseFadeNanos(), format.getSampleRate());
+        if (faded > 0) {
+            for (int paused : sources) {
+                AL10.alSourcei(paused, AL11.AL_SAMPLE_OFFSET, AL10.alGetSourcei(paused, AL11.AL_SAMPLE_OFFSET) + faded);
+            }
+            // One past the queued sound is refused and leaves that speaker where it was; read here, not by the game.
+            AL10.alGetError();
         }
-        out.position(0);
-        return out;
+        AL10.alSourcePlayv(sources);
+    }
+
+    private int[] groupSources(int own, int state) {
+        ClientAudioReceiver receiver = AudioDecoder.getReceiver(soundInstance.getReceiverPos());
+        int[] sources = new int[1 + (receiver == null ? 0 : receiver.streams.size())];
+        int count = 0;
+        sources[count++] = own;
+        if (receiver != null) {
+            for (StreamingSoundInstance sibling : receiver.streams.values()) {
+                JitterAudioStream stream = sibling.getJitterStream();
+                if (stream == null || stream == this || !sibling.isChannelOpen() || count == sources.length) continue;
+                int source = stream.boundSource;
+                if (source != -1 && source != own && AL10.alGetSourcei(source, AL10.AL_SOURCE_STATE) == state) {
+                    sources[count++] = source;
+                }
+            }
+        }
+        return Arrays.copyOf(sources, count);
+    }
+
+    public void silence() {
+        int source = boundSource;
+        if (source == -1) return;
+        AL10.alSourceStop(source);
+        int queued = AL10.alGetSourcei(source, AL10.AL_BUFFERS_QUEUED);
+        if (queued > 0) {
+            int[] buffers = new int[queued];
+            AL10.alSourceUnqueueBuffers(source, buffers);
+            AL10.alDeleteBuffers(buffers);
+        }
+        // Read here, or the game's next check takes an error of these calls for its own.
+        AL10.alGetError();
     }
 
     @Override
     public ByteBuffer read(int size) throws IOException {
+        if (QuietExit.closing() || soundInstance.isRefused()) return null;
         ByteBuffer out = fill(size);
-        if (out != null && !handedFrames.handed(out.remaining() / 2) && !renderMeasureBroken) {
+        // Every path above writes only this stream's own buffer, so its samples are filtered here, once each.
+        if (out == readBuffer) {
+            filters.process(out, handoff, soundInstance.eqTarget(), soundInstance.excessGain(),
+                    soundInstance.airMetres());
+        }
+        if (out != null && !handedFrames.handed(handoff.samples(out)) && !renderMeasureBroken) {
             markMirrorBroken();
             LoggerFactory.getLogger("Soundstage").warn(
-                    "Soundstage: a speaker handed its engine a buffer its frame map does not describe; "
+                    "a speaker handed its engine a buffer its frame map does not describe; "
                             + "its mixer position is no longer published");
         }
         return out;
     }
 
+    private static final ByteBuffer NOTHING = ByteBuffer.allocateDirect(0);
+
+    // The engine copies each read into its own buffer before asking again, so one direct buffer serves every read.
+    private final ByteBuffer readBuffer;
+
     private ByteBuffer fill(int size) {
         ClientAudioReceiver receiver = AudioDecoder.getReceiver(soundInstance.getReceiverPos());
         if (receiver == null) {
-            return ByteBuffer.allocateDirect(0);
+            return NOTHING;
         }
 
         boolean firstPump = sync.nextSequence() == -1;
@@ -172,56 +229,34 @@ public class JitterAudioStream implements AudioStream {
         }
         final int delayFrames = soundInstance.getDelayFrames();
         long designed = receiver.getDesignedPosition();
+        long nowMillis = receiver.syncMillis();
         sync.beginPump(designed != -1 ? designed : receiver.getReferencePlayhead(), groupStartSeq,
                 ringLow, receiver.ring.highestSequence(),
-                delayFrames, receiver.latenessFrames, System.currentTimeMillis());
+                delayFrames, receiver.latenessFrames, nowMillis);
         if (sync.fellOffRingCount() != seenFloorClamps) {
             seenFloorClamps = sync.fellOffRingCount();
             soundInstance.setNeedsRestart(true);
-            if (SYNC_TRACE) {
-                LoggerFactory.getLogger("Soundstage").info(
-                        "SOUNDSTAGE-FLOOR: speaker={} t={} fellTo={} ringHigh={} count={} -> restart",
-                        System.identityHashCode(soundInstance), System.currentTimeMillis() % 1000000,
-                        sync.nextSequence(), receiver.ring.highestSequence(), seenFloorClamps);
-            }
-        }
-        if (SYNC_TRACE && sync.repositionCount() != seenRepositions) {
-            seenRepositions = sync.repositionCount();
-            LoggerFactory.getLogger("Soundstage").info(
-                    "SOUNDSTAGE-YANK: speaker={} t={} from={} to={} designed={} ringHigh={} count={}",
-                    System.identityHashCode(soundInstance), System.currentTimeMillis() % 1000000,
-                    sync.lastRepositionFrom(), sync.lastRepositionTo(), designed,
-                    receiver.ring.highestSequence(), seenRepositions);
-        }
-        if (firstPump && SYNC_TRACE) {
-            LoggerFactory.getLogger("Soundstage").info(
-                    "SOUNDSTAGE-ANCHOR: speaker={} t={} stamp={} groupStart={} ringLow={} "
-                            + "ringHigh={} size={} delay={} -> seq={} leadFromHead={} lineFrac={}",
-                    System.identityHashCode(soundInstance), System.currentTimeMillis() % 1000000,
-                    soundInstance.getStartAnchorSequence(), groupStartSeq, ringLow,
-                    receiver.ring.highestSequence(),
-                    receiver.ring.size(), soundInstance.getDelayFrames(), sync.nextSequence(),
-                    receiver.ring.highestSequence() - sync.nextSequence(),
-                    String.format("%.3f", receiver.smoothedHead.currentFrameExact(System.nanoTime())));
         }
 
-        int bytesToReturn = Math.min(size, 9600);
-        bytesToReturn = (bytesToReturn / 1920) * 1920;
-        if (bytesToReturn == 0) bytesToReturn = 1920;
-
-        ByteBuffer result = ByteBuffer.allocateDirect(bytesToReturn);
-        result.order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer result = handoff.window(readBuffer, size);
 
         long startSeq = sync.nextSequence();
-        int framesFilled = 0;
+        long readAt = System.nanoTime();
+        long sinceRead = (readAt - lastReadNanos) / 1_000_000L;
+        if (lastReadNanos != 0L && firstEmittedSeq != -1 && sinceRead >= StallLog.MIN_MILLIS) {
+            StallLog.note("client sound engine between reads",
+                    "receiver " + soundInstance.getReceiverPos().toShortString(), "stream frame " + startSeq,
+                    sinceRead);
+        }
+        lastReadNanos = readAt;
         int renderedThisRead = 0;
-        int padsThisRead = 0;
+        int padded = 0;
+        int paddedLate = 0;
 
         while (result.hasRemaining()) {
             long lineBeforeSilence = sync.nextSequence() + sync.realisedDelayFrames();
             if (sync.consumeSilenceFrame()) {
-                int silent = Math.min(1920, result.remaining());
-                for (int i = 0; i < silent; i++) result.put((byte) 0);
+                handoff.silence(Math.min(AudibleClock.FRAME_SAMPLES, handoff.samples(result)), result);
                 handedFrames.produceFiller(lineBeforeSilence, true);
                 continue;
             }
@@ -229,156 +264,79 @@ public class JitterAudioStream implements AudioStream {
             long wanted = sync.nextSequence();
             byte[] stereoPcm = receiver.ring.get(wanted);
             if (stereoPcm != null) {
-                short[] surroundPcm = receiver.ring.surround(wanted);
-                SurroundDownmix.Layout layout = receiver.surroundLayout;
-                byte[] rendered = soundInstance.renderAudioFrame(
-                        () -> renderFrame(stereoPcm, surroundPcm, layout, wanted));
-
-                if (fadedOut) {
-                    rendered = rampedIn(rendered);
-                    fadedOut = false;
-                    if (SYNC_TRACE) {
-                        LoggerFactory.getLogger("Soundstage").info(
-                                "SOUNDSTAGE-DECLICK: speaker={} ramped in on resume",
-                                System.identityHashCode(soundInstance));
-                    }
-                }
-                if (reserve != null) {
-                    result.put(reserve);
-                    framesFilled++;
-                    handedFrames.produceHeld();
-                }
-                reserve = rendered;
-                handedFrames.hold(wanted, wanted + sync.realisedDelayFrames());
+                held.take(renderedFrame(stereoPcm, wanted), wanted, wanted + sync.realisedDelayFrames(), result);
                 renderedThisRead++;
 
-                sync.frameConsumed(System.currentTimeMillis());
+                sync.frameConsumed(nowMillis);
             } else if (result.position() == 0
                     && StreamSyncState.notYetProduced(wanted, receiver.ring.highestSequence())
                     && queuedBeyondPlayingBuffer() >= EDGE_HOLD_MIN_QUEUED_SAMPLES) {
                 break;
             } else if (StreamSyncState.notYetProduced(wanted, receiver.ring.highestSequence())
-                    && (result.position() > 0 || reserve != null)) {
+                    && (result.position() > 0 || held.holding())) {
                 if (result.position() == 0) {
-                    handedFrames.produceHeld();
                     if (renderedThisRead > 0) {
-                        result.put(reserve);
-                        reserve = null;
+                        held.handPlain(result);
                     } else {
-                        result.put(rampedTail(reserve));
-                        reserve = null;
-                        fadedOut = true;
-                        if (SYNC_TRACE) {
-                            LoggerFactory.getLogger("Soundstage").info(
-                                    "SOUNDSTAGE-DECLICK: speaker={} ramped out into starvation",
-                                    System.identityHashCode(soundInstance));
-                        }
+                        held.handFadingOut(result);
+                        receiver.silence.dropout(soundInstance.getPos(), System.nanoTime());
                     }
-                    framesFilled++;
-                }
-                shortTotal++;
-                if (SYNC_TRACE && shortTotal <= 5) {
-                    LoggerFactory.getLogger("Soundstage").info(
-                            "SOUNDSTAGE-SHORT: speaker={} read#{} wanted={} ringHigh={} "
-                                    + "filled={} shortTotal={}",
-                            System.identityHashCode(soundInstance), readIndex, wanted,
-                            receiver.ring.highestSequence(), framesFilled, shortTotal);
                 }
                 break;
             } else {
-                long now = System.currentTimeMillis();
+                long now = nowMillis;
 
                 long resyncDesigned = receiver.getDesignedPosition();
                 long resyncTarget = resyncDesigned == -1
                         ? -1
                         : resyncDesigned - delayFrames;
                 if (sync.frameMissing(now, soundInstance.getLastPacketTime(), resyncTarget,
-                        StreamSyncState.END_OF_STREAM_MILLIS + receiver.leadFrames * 20L)
+                        StreamSyncState.END_OF_STREAM_MILLIS + receiver.leadFrames * AudibleClock.FRAME_MILLIS)
                         == StreamSyncState.Gap.END_OF_STREAM) {
                     if (result.position() == 0) {
-                        if (reserve != null && !tailFlushed) {
-                            tailFlushed = true;
-                            ByteBuffer tail = rampedTail(reserve);
-                            reserve = null;
-                            handedFrames.produceHeld();
-                            if (SYNC_TRACE) {
-                                LoggerFactory.getLogger("Soundstage").info(
-                                        "SOUNDSTAGE-DECLICK: speaker={} ramped tail on stop",
-                                        System.identityHashCode(soundInstance));
-                            }
-                            return tail;
-                        }
-                        return ByteBuffer.allocateDirect(0);
+                        return held.handTail(result) ? result.flip() : NOTHING;
                     }
                     break;
                 }
 
                 if (StreamSyncState.notYetProduced(wanted, receiver.ring.highestSequence())) {
-                    receiver.recordEdgeStarvation(System.nanoTime());
+                    receiver.recordEdgeStarvation(receiver.syncNanos());
                 }
                 long lineBeforePad = sync.nextSequence() + sync.realisedDelayFrames();
                 boolean slotConsumed = sync.padConsumesSlot(now, soundInstance.getLastPacketTime());
-                padTotal++;
-                padsThisRead++;
-                if (SYNC_TRACE) {
-                    LoggerFactory.getLogger("Soundstage").info(
-                            "SOUNDSTAGE-PAD: speaker={} t={} read#{} wanted={} ringHigh={} "
-                                    + "filled={} slotConsumed={} padTotal={}",
-                            System.identityHashCode(soundInstance),
-                            System.currentTimeMillis() % 1000000, readIndex, wanted,
-                            receiver.ring.highestSequence(), framesFilled, slotConsumed, padTotal);
-                }
-                for (int i = 0; i < 1920; i++) {
-                    result.put((byte) 0);
-                }
+                padded++;
+                if (slotConsumed) paddedLate++;
+                handoff.silence(AudibleClock.FRAME_SAMPLES, result);
                 handedFrames.produceFiller(lineBeforePad, slotConsumed);
             }
         }
 
-        if (SYNC_TRACE && (readIndex < 8 || padsThisRead > 0)) {
-            LoggerFactory.getLogger("Soundstage").info(
-                    "SOUNDSTAGE-READ: speaker={} t={} read#{} fromSeq={} toSeq={} filled={} "
-                            + "pads={} ringHigh={} bytes={}",
-                    System.identityHashCode(soundInstance), System.currentTimeMillis() % 1000000,
-                    readIndex, startSeq, sync.nextSequence(), framesFilled, padsThisRead,
-                    receiver.ring.highestSequence(), result.position());
-        }
-        readIndex++;
 
+        if (padded > 0 && firstEmittedSeq != -1) {
+            receiver.silence.silence(soundInstance.getPos(), (padded - paddedLate) * AudibleClock.FRAME_MILLIS,
+                    paddedLate * AudibleClock.FRAME_MILLIS, System.nanoTime());
+        }
         result.flip();
         if (firstEmittedSeq == -1 && result.remaining() > 0) {
             firstEmittedSeq = startSeq;
         }
-        framesHanded += result.remaining() / 1920;
-        if (SYNC_TRACE && readIndex % 25 == 0) {
-            LoggerFactory.getLogger("Soundstage").info(
-                    "SOUNDSTAGE-CUM: speaker={} t={} handed={} nextSeq={} anchor={} real={} "
-                            + "padC={} unaccounted={} padTotal={} shortTotal={}",
-                    System.identityHashCode(soundInstance), System.currentTimeMillis() % 1000000,
-                    framesHanded, sync.nextSequence(), sync.anchorSeq(), sync.realConsumed(),
-                    sync.padsConsumed(), sync.unaccounted(), padTotal, shortTotal);
-        }
+        framesHanded += handoff.samples(result) / AudibleClock.FRAME_SAMPLES;
         return result;
     }
 
-    private byte[] renderFrame(byte[] stereoPcm, short[] surroundPcm,
-                               SurroundDownmix.Layout layout, long sequence) {
-        ByteBuffer processedMonoBuffer = SpeakerOutput.render(
-                stereoPcm, surroundPcm, layout, soundInstance.getChannelMode(), soundInstance.getDsp(),
-                soundInstance.getSpeakerGain());
-        ShortBuffer processedMonoShorts = processedMonoBuffer.asShortBuffer();
-
-        soundInstance.traceFrame(sequence, processedMonoShorts, format.getSampleRate());
-
-        processedMonoBuffer.position(0);
-        byte[] rendered = new byte[processedMonoBuffer.remaining()];
-        processedMonoBuffer.get(rendered);
-        return rendered;
+    private float[] renderedFrame(byte[] stereoPcm, long sequence) {
+        float[] mono = soundInstance.renderedAt(sequence);
+        if (mono != null) return mono;
+        int samples = stereoPcm.length / SpeakerOutput.BYTES_PER_STEREO_SAMPLE;
+        // The held frame and the hand-off only read a frame, so one silent frame serves every missing render.
+        if (silentFrame.length != samples) silentFrame = new float[samples];
+        return silentFrame;
     }
+
+    private float[] silentFrame = new float[0];
 
     private long framesHanded;
 
-    private long seenRepositions;
 
     private long seenFloorClamps;
 
@@ -387,25 +345,30 @@ public class JitterAudioStream implements AudioStream {
     private static final int JOIN_ANCHOR_MARGIN_FRAMES = 2;
 
     private long measuredJoinAnchor(ClientAudioReceiver receiver, long ringLow, long ringHigh) {
-        if (!probeDeviceClockSupport()) return -1;
+        if (!startsByDeviceClock()) return -1;
         long context = ALC10.alcGetCurrentContext();
         long device = context == 0L ? 0L : ALC10.alcGetContextsDevice(context);
         if (device == 0L) return -1;
         long now = SOFTDeviceClock.alcGetInteger64vSOFT(device, SOFTDeviceClock.ALC_DEVICE_CLOCK_SOFT);
         OptionalDouble groupSample = receiver.groupSampleAt(now, soundInstance.getPos());
         if (groupSample.isEmpty()) return -1;
-        long anchor = (long) Math.floor(groupSample.getAsDouble() / 960.0) - JOIN_ANCHOR_MARGIN_FRAMES;
+        long anchor = (long) Math.floor(groupSample.getAsDouble() / AudibleClock.FRAME_SAMPLES)
+                - JOIN_ANCHOR_MARGIN_FRAMES;
         if (ringHigh != -1) anchor = Math.min(anchor, ringHigh);
         if (ringLow != -1) anchor = Math.max(anchor, ringLow);
         return anchor;
     }
 
     public boolean playAlignedToGroup(int source) {
-        if (!probeDeviceClockSupport()
+        if (!startsByDeviceClock()
                 || !soundInstance.isAlignToPlayingGroup() || firstEmittedSeq == -1) {
             return false;
         }
+        return joinGroup(source);
+    }
 
+    // Starts a start lead from now, seeked in its own queue to where the playing group will be then.
+    private boolean joinGroup(int source) {
         ClientAudioReceiver receiver = AudioDecoder.getReceiver(soundInstance.getReceiverPos());
         if (receiver == null) return false;
         long context = ALC10.alcGetCurrentContext();
@@ -413,63 +376,52 @@ public class JitterAudioStream implements AudioStream {
         if (device == 0L) return false;
 
         long startClock = SOFTDeviceClock.alcGetInteger64vSOFT(
-                device, SOFTDeviceClock.ALC_DEVICE_CLOCK_SOFT) + joinStartLeadNanos;
+                device, SOFTDeviceClock.ALC_DEVICE_CLOCK_SOFT) + joinStartLeadNanos(SpeakerFormat.caps());
         OptionalDouble groupSample = receiver.groupSampleAt(startClock, soundInstance.getPos());
         if (groupSample.isEmpty()) {
-            restartGroupAfterFailedJoin(receiver, "no fresh sibling observation", 0L);
+            restartGroupAfterFailedJoin(receiver);
             return false;
         }
 
         double seek = handedFrames.queueOffsetOf(groupSample.getAsDouble());
         long skipSamples = Double.isNaN(seek) ? -1L : Math.round(seek);
-        long maximumSkip = Math.max(0L, framesHanded * 960L - 960L);
+        long maximumSkip = Math.max(0L, (framesHanded - 1) * AudibleClock.FRAME_SAMPLES);
         if (skipSamples < 0L || skipSamples > maximumSkip || skipSamples > Integer.MAX_VALUE) {
-            restartGroupAfterFailedJoin(receiver, "queued " + framesHanded * 960L + " samples", skipSamples);
+            restartGroupAfterFailedJoin(receiver);
             return false;
         }
 
         AL10.alSourcei(source, AL11.AL_SAMPLE_OFFSET, (int) skipSamples);
+        playAt(source, startClock, skipSamples, receiver);
+        return true;
+    }
+
+    // One device time for the whole group: one play call each could fall either side of a mixer update.
+    public boolean playAtGroupStart(int source) {
+        GroupStartClock group = soundInstance.getGroupStart();
+        if (group == null) return false;
+        if (!startsByDeviceClock()) return holdForGroup(group, source);
+        long context = ALC10.alcGetCurrentContext();
+        long device = context == 0L ? 0L : ALC10.alcGetContextsDevice(context);
+        if (device == 0L) return false;
+        long now = SOFTDeviceClock.alcGetInteger64vSOFT(device, SOFTDeviceClock.ALC_DEVICE_CLOCK_SOFT);
+        long start = group.claim(now + joinStartLeadNanos(SpeakerFormat.caps()));
+        // Started at once past the group's time it would stay behind its siblings; it joins them in step instead.
+        if (start <= now) return firstEmittedSeq != -1 && joinGroup(source);
+        playAt(source, start, 0L, AudioDecoder.getReceiver(soundInstance.getReceiverPos()));
+        return true;
+    }
+
+    // Until its start the source reads the offset it starts from, so the start itself is its first reading.
+    private void playAt(int source, long startClock, long skipSamples, ClientAudioReceiver receiver) {
         //? if >=1.20.5 {
         SOFTSourceStartDelay.alSourcePlayAtTimeSOFT(source, startClock);
         //?} else {
         /*AL10.alSourcePlay(source);
         *///?}
-        if (SYNC_TRACE) {
-            LoggerFactory.getLogger("Soundstage").info(
-                    "SOUNDSTAGE-DEVICE-CLOCK: aligned speaker={} first={} skip={} start={}",
-                    System.identityHashCode(soundInstance), firstEmittedSeq, skipSamples, startClock);
-        }
-        return true;
-    }
-
-    public boolean playAtGroupStart(int source) {
-        GroupStartClock group = soundInstance.getGroupStart();
-        if (group == null) return false;
-        if (!probeDeviceClockSupport()) return holdForGroup(group, source);
-        long context = ALC10.alcGetCurrentContext();
-        long device = context == 0L ? 0L : ALC10.alcGetContextsDevice(context);
-        if (device == 0L) return false;
-        long now = SOFTDeviceClock.alcGetInteger64vSOFT(device, SOFTDeviceClock.ALC_DEVICE_CLOCK_SOFT);
-        long start = group.claim(now + joinStartLeadNanos);
-        if (start <= now) {
-            if (SYNC_TRACE) {
-                LoggerFactory.getLogger("Soundstage").warn(
-                        "SOUNDSTAGE-DEVICE-CLOCK: group start passed {} ms ago, speaker={} plays at once",
-                        (now - start) / 1_000_000L, System.identityHashCode(soundInstance));
-            }
-            return false;
-        }
-        //? if >=1.20.5 {
-        SOFTSourceStartDelay.alSourcePlayAtTimeSOFT(source, start);
-        //?} else {
-        /*AL10.alSourcePlay(source);
-        *///?}
-        if (SYNC_TRACE) {
-            LoggerFactory.getLogger("Soundstage").info(
-                    "SOUNDSTAGE-DEVICE-CLOCK: group start speaker={} start={} leadMs={}",
-                    System.identityHashCode(soundInstance), start, (start - now) / 1_000_000L);
-        }
-        return true;
+        scheduledStart.schedule(startClock);
+        if (receiver == null || renderMeasureBroken || !locateMixer(skipSamples)) return;
+        receiver.recordDeviceClock(soundInstance, mixerGroupSample, startClock);
     }
 
     private volatile GroupStartClock heldGroup;
@@ -491,25 +443,16 @@ public class JitterAudioStream implements AudioStream {
 
     private void playTogether(int[] sources) {
         AL10.alSourcePlayv(sources);
-        if (SYNC_TRACE) {
-            LoggerFactory.getLogger("Soundstage").info(
-                    "SOUNDSTAGE-DEVICE-CLOCK: group of {} started together (alSourcePlayv)", sources.length);
-        }
     }
 
-    private void restartGroupAfterFailedJoin(ClientAudioReceiver receiver, String reason, long skip) {
+    private void restartGroupAfterFailedJoin(ClientAudioReceiver receiver) {
         for (StreamingSoundInstance stream : receiver.streams.values()) {
             stream.setNeedsRestart(true);
-        }
-        if (SYNC_TRACE) {
-            LoggerFactory.getLogger("Soundstage").warn(
-                    "SOUNDSTAGE-DEVICE-CLOCK: could not align speaker={} skip={} ({}) -> group restart",
-                    System.identityHashCode(soundInstance), skip, reason);
         }
     }
 
     public void onDeviceClockMeasure(long fixedPointSampleOffset, long deviceClockNanos) {
-        if (firstEmittedSeq == -1) return;
+        if (firstEmittedSeq == -1 || !scheduledStart.started(deviceClockNanos)) return;
         ClientAudioReceiver receiver = AudioDecoder.getReceiver(soundInstance.getReceiverPos());
         if (receiver == null) return;
         if (renderMeasureBroken) return;
@@ -520,6 +463,7 @@ public class JitterAudioStream implements AudioStream {
     }
 
     private double mixerGroupSample;
+    private final ScheduledStart scheduledStart = new ScheduledStart();
 
     private boolean locateMixer(double queueOffset) {
         if (!handedFrames.locate(queueOffset)) return false;
@@ -556,8 +500,9 @@ public class JitterAudioStream implements AudioStream {
             new DeviceClockMap();
 
     private final HandedFrameMap handedFrames = new HandedFrameMap();
+    private final HeldFrame held;
+    private final StreamFilters filters = new StreamFilters();
     private volatile boolean renderMeasureBroken;
-    private int renderMeasureCount;
 
     private long queuedBeyondPlayingBuffer() {
         return renderMeasureBroken ? 0 : handedFrames.samplesBeyondHead();
@@ -567,7 +512,7 @@ public class JitterAudioStream implements AudioStream {
         if (!renderMeasureBroken && alQueued != handedFrames.queuedBuffers()) {
             markMirrorBroken();
             LoggerFactory.getLogger("Soundstage").warn(
-                    "Soundstage: OpenAL holds {} buffers for a speaker whose mirror holds {}; "
+                    "OpenAL holds {} buffers for a speaker whose mirror holds {}; "
                             + "edge hold disabled for this stream", alQueued, handedFrames.queuedBuffers());
         }
     }
@@ -584,33 +529,10 @@ public class JitterAudioStream implements AudioStream {
         if (receiver != null) receiver.forgetDeviceClock(soundInstance);
     }
 
-    public void onRenderMeasure(int sampleOffset, long nanos) {
-        if (renderMeasureBroken) return;
-        long first = firstEmittedSeq;
-        ClientAudioReceiver receiver = AudioDecoder.getReceiver(soundInstance.getReceiverPos());
-        if (receiver == null || first == -1) return;
-        double lineExact = receiver.smoothedHead.currentFrameExact(nanos);
-        if (Double.isNaN(lineExact)) return;
-        if (!handedFrames.locate(sampleOffset)) return;
-        long rendered = handedFrames.retiredSamples() + sampleOffset;
-        double contentAtMixer = handedFrames.locatedContentSample() / 960.0;
-        double lateFrames = lineExact - receiver.leadFrames + 1
-                - handedFrames.locatedGroupSample() / 960.0;
-        renderMeasureCount++;
-        if (SYNC_TRACE && (renderMeasureCount <= 6 || renderMeasureCount % 50 == 0)) {
-            LoggerFactory.getLogger("Soundstage").info(
-                    "SOUNDSTAGE-AUDIBLE: speaker={} t={} late={} rendered={} first={} atMixer={} "
-                            + "queued={} bufs={}",
-                    System.identityHashCode(soundInstance), System.currentTimeMillis() % 1000000,
-                    String.format("%.3f", lateFrames), rendered, first,
-                    String.format("%.3f", contentAtMixer),
-                    String.format("%.3f", (framesHanded * 960.0 - rendered) / 960.0),
-                    handedFrames.queuedBuffers());
-        }
-    }
-
     @Override
+    // The engine deletes the source after this, and may hand its id to another sound.
     public void close() throws IOException {
+        boundSource = -1;
         soundInstance.markChannelClosed();
     }
 }

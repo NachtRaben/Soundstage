@@ -60,12 +60,10 @@ public final class PictureSize {
                     for (Display display : displays) scale = Math.max(scale, scaleFor(display, width, height));
                 }
             }
-            scale = Math.min(scale, 1);
-            double capPixels = (double) capHeight * capHeight * 16 / 9;
-            scale = Math.min(scale, Math.sqrt(capPixels / ((double) width * height)));
+            scale = Math.min(scale, capScale(width, height, capHeight));
             int w = even(width * scale);
             int h = even(height * scale);
-            return new Copy(w, h, FfmpegCommand.pictureBitrateKbps(equivalentHeight(w, h)));
+            return new Copy(w, h, bitrateKbps(equivalentHeight(w, h)));
         }
     }
 
@@ -84,6 +82,12 @@ public final class PictureSize {
         return display.fill() ? Math.max(across, down) : Math.min(across, down);
     }
 
+    // A copy is held to the pixels of capLines 16:9 lines, in the picture's own shape, and never made larger.
+    private static double capScale(int width, int height, int capLines) {
+        double capPixels = (double) capLines * capLines * 16 / 9;
+        return Math.min(1, Math.sqrt(capPixels / ((double) width * height)));
+    }
+
     public static int sixteenByNineWidth(int height) {
         return (int) Math.round(height * 16 / 9.0 / 2) * 2;
     }
@@ -93,14 +97,43 @@ public final class PictureSize {
     }
 
     public static int stepBelow(Copy copy) {
-        int height = copy.equivalentHeight();
+        return stepBelow(copy.equivalentHeight());
+    }
+
+    public static int stepBelow(int height) {
         for (int step : STEPS) {
             if (step <= height * MOST_OF_A_STEP) return step;
         }
         return 0;
     }
 
+    public static final int NO_STEP_UP = -1;
+
+    public static final int AS_WANTED = 0;
+
+    public static int stepAbove(int height, int wantedHeight) {
+        if (wantedHeight * MOST_OF_A_STEP <= height) return NO_STEP_UP;
+        for (int i = STEPS.length - 1; i >= 0; i--) {
+            int step = STEPS[i];
+            if (step * MOST_OF_A_STEP <= height) continue;
+            return step >= wantedHeight ? AS_WANTED : step;
+        }
+        return AS_WANTED;
+    }
+
+    public static long pixelsAt(int height, long wantedPixels) {
+        if (height <= 0) return wantedPixels;
+        return Math.min(wantedPixels, (long) height * height * 16 / 9);
+    }
+
     private static int even(double pixels) {
         return Math.max(2, (int) Math.floor(pixels / 2 + 1e-6) * 2);
+    }
+
+    // A copy's picture bitrate by its height.
+    public static int bitrateKbps(int height) {
+        if (height <= 480) return Math.max(400, height * 2000 / 480);
+        if (height <= 720) return 2000 + (height - 480) * 2000 / 240;
+        return Math.min(6000, 4000 + (height - 720) * 2000 / 360);
     }
 }

@@ -1,0 +1,17 @@
+{
+  "unlock": "minecraft:note_block",
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "P": "#minecraft:planks",
+    "N": "minecraft:note_block",
+    "W": "#minecraft:wool",
+    "I": "minecraft:iron_ingot"
+  },
+  "pattern": [
+    "PIP",
+    "WNW",
+    "PIP"
+  ],
+  "result": { "count": 1, "id": "soundstage:compact_subwoofer" }
+}

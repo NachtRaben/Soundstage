@@ -1,5 +1,6 @@
 package com.nachtraben.soundstage.block.speaker;
 
+import dev.armadeus.armalib.platform.registry.RegistryLookups;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.nachtraben.soundstage.SoundstageInit;
@@ -15,7 +16,12 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import org.jetbrains.annotations.Nullable;
 
-public record SpeakerFinish(ResourceLocation casing, ResourceLocation grille) {
+// The blocks are resolved once, when a finish is made, since renderers ask for them for every cabinet every frame.
+public record SpeakerFinish(ResourceLocation casing, ResourceLocation grille, Block casingBlock, Block grilleBlock) {
+
+    public SpeakerFinish(ResourceLocation casing, ResourceLocation grille) {
+        this(casing, grille, resolve(casing, Blocks.STRIPPED_DARK_OAK_WOOD), resolve(grille, Blocks.GRAY_WOOL));
+    }
 
     public static final SpeakerFinish DEFAULT = new SpeakerFinish(
             BuiltInRegistries.BLOCK.getKey(Blocks.STRIPPED_DARK_OAK_WOOD),
@@ -51,24 +57,12 @@ public record SpeakerFinish(ResourceLocation casing, ResourceLocation grille) {
         return new SpeakerFinish(casing, BuiltInRegistries.BLOCK.getKey(block));
     }
 
-    public Block casingBlock() {
-        return resolve(casing, Blocks.STRIPPED_DARK_OAK_WOOD);
-    }
-
     public boolean isTransparent() {
         return !casingBlock().defaultBlockState().canOcclude();
     }
 
-    public Block grilleBlock() {
-        return resolve(grille, Blocks.GRAY_WOOL);
-    }
-
     private static Block resolve(ResourceLocation id, Block fallback) {
-        //? if >=1.21.11 {
-        /*Block block = BuiltInRegistries.BLOCK.getValue(id);
-        *///?} else {
-        Block block = BuiltInRegistries.BLOCK.get(id);
-        //?}
+        Block block = RegistryLookups.value(BuiltInRegistries.BLOCK, id);
         return block == Blocks.AIR ? fallback : block;
     }
 

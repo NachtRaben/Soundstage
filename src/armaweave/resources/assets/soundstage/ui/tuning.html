@@ -1,0 +1,240 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="fonts.css">
+    <link rel="stylesheet" href="theme.css">
+    <link rel="stylesheet" href="receiver.css">
+    <link rel="stylesheet" href="tuning.css">
+    <link rel="stylesheet" href="canvas.css">
+</head>
+<body>
+<div class="screen">
+    <div class="panel browse-panel tuning">
+        <header>
+            <img src="icon:settings" alt="">
+            <span class="title">{$t.gui.soundstage.tuning.title}</span>
+            <span class="dim tuning-model">{model}</span>
+            <span class="grow"></span>
+            <button class="pill" class:primary="tab == 'values'" onclick="tab('values')">{$t.gui.soundstage.tuning.tab.values}</button>
+            <button class="pill" class:primary="tab == 'distances'" onclick="tab('distances')">{$t.gui.soundstage.tuning.tab.distances}</button>
+            <button class="pill" class:primary="tab == 'here'" onclick="tab('here')">{$t.gui.soundstage.tuning.tab.here}</button>
+            <button class="icon" onclick="close" title="{$t.gui.soundstage.receiver.close}" aria-label="{$t.gui.soundstage.receiver.close}"><img src="icon:close" alt=""></button>
+        </header>
+        <div class="page server">
+            <div class="tuning-bar">
+                <span class="muted tuning-intro">{$t.gui.soundstage.tuning.intro}</span>
+                <span class="grow"></span>
+                <span class="chip saved" class:unsaved="!saved">{saved ? $t.gui.soundstage.tuning.saved : $t.gui.soundstage.tuning.not_saved}</span>
+            </div>
+            <div class="banner" if="notice"><img src="icon:settings" alt=""><span>{notice}</span></div>
+            <div class="tuning-bar">
+                <span class="dim">{$t.gui.soundstage.tuning.preset}</span>
+                <select value="{playing}" onchange="preset($value)" aria-label="{$t.gui.soundstage.tuning.preset}">
+                    <option each="p in presets" value="{p.value}">{p.label}</option>
+                </select>
+                <button class="pill" class:primary="active == 0" onclick="toggle" disabled="{active == 0}">{$t('gui.soundstage.tuning.slot_a', slotA)}</button>
+                <button class="pill" class:primary="active == 1" onclick="toggle" disabled="{active == 1}">{$t('gui.soundstage.tuning.slot_b', slotB)}</button>
+                <button class="pill" onclick="copyToOther">{$t.gui.soundstage.tuning.copy_to_other}</button>
+                <span class="grow"></span>
+                <span class="dim">{$t.gui.soundstage.tuning.sky}</span>
+                <select value="{sky}" onchange="sky($value)" aria-label="{$t.gui.soundstage.tuning.sky}">
+                    <option each="s in skies" value="{s.value}">{s.label}</option>
+                </select>
+            </div>
+
+            <div class="split" if="tab == 'values'">
+                <nav class="sections">
+                    <input type="search" class="find" placeholder="{$t.gui.soundstage.tuning.find}" value="{find}"
+                           oninput="find($value)" aria-label="{$t.gui.soundstage.tuning.find}">
+                    <select class="section-pick" value="{sectionId}" onchange="section($value)" aria-label="{$t.gui.soundstage.tuning.mechanic}">
+                        <option each="s in sections" value="{s.value}">{s.label}</option>
+                    </select>
+                    <div class="section-list">
+                        <button each="s in sections" key="{s.value}" class:active="s.active" onclick="section(s.value)">
+                            <span class="grow">{s.label}</span><span class="dot warn" if="s.changed"></span>
+                        </button>
+                    </div>
+                </nav>
+                <section class="settings-pane">
+                    <div class="tuning-about" if="!find">
+                        <h3>{mechanic}</h3>
+                        <p class="muted">{about}</p>
+                    </div>
+                    <div class="tuning-bar" if="kindSection">
+                        <span class="dim">{$t.gui.soundstage.tuning.speaker}</span>
+                        <select value="{kind}" onchange="kind($value)" aria-label="{$t.gui.soundstage.tuning.speaker}">
+                            <option each="k in kinds" value="{k.value}">{k.label}</option>
+                        </select>
+                    </div>
+                    <div class="setting-list">
+                        <div class="setting tuning-row" each="r in rows" key="{r.key}" class:changed="r.changed">
+                            <div class="setting-text">
+                                <div class="setting-title"><span>{r.name}</span><span class="tag" if="r.changed">{$t.gui.soundstage.tuning.changed}</span></div>
+                                <div class="tuning-key">{r.key}</div>
+                                <div class="dim tuning-help" if="r.help">{r.help}</div>
+                                <div class="tuning-choice" if="r.optionHelp">{r.optionHelp}</div>
+                                <div class="dim tuning-meta">{$t('gui.soundstage.tuning.built_in', r.jar)} · {r.kind}</div>
+                            </div>
+                            <div class="setting-control tuning-edit">
+                                <select if="r.shape == 'choice'" value="{r.value}" disabled="{r.fixed}" onchange="commit(r.key, $value)"
+                                        aria-label="{r.name}">
+                                    <option each="o in r.options" value="{o.value}">{o.label}</option>
+                                </select>
+                                <div class="fields" if="r.shape == 'regions'">
+                                    <div class="field" each="f in r.fields" key="{f.index}">
+                                        <span class="cap">{f.caption}</span>
+                                        <span class="hz">{f.hz}</span>
+                                        <input value="{f.value}" disabled="{r.fixed}" onchange="commitField(r.key, f.index, $value)"
+                                               aria-label="{r.name} {f.caption} {f.hz}">
+                                    </div>
+                                </div>
+                                <input class="num" if="r.shape == 'number'" value="{r.value}" disabled="{r.fixed}"
+                                       onchange="commit(r.key, $value)" aria-label="{r.name}">
+                                <input class="wide" if="r.shape == 'text'" value="{r.value}" disabled="{r.fixed}"
+                                       onchange="commit(r.key, $value)" aria-label="{r.name}">
+                                <span class="dim unit" if="r.unit">{r.unit}</span>
+                                <button class="pill small" if="r.changed && !r.fixed" onclick="clear(r.key)"
+                                        title="{$t.gui.soundstage.tuning.back_to_built_in}">{$t.gui.soundstage.tuning.row_reset}</button>
+                            </div>
+                        </div>
+                        <p class="dim" if="!rows">{$t.gui.soundstage.tuning.no_match}</p>
+                    </div>
+                </section>
+                <aside class="tuning-chart">
+                    <h3>{$t.gui.soundstage.tuning.chart.title}</h3>
+                    <select value="{chartSetup}" onchange="chooseSetup($value)" aria-label="{$t.gui.soundstage.tuning.chart.setup}">
+                        <option each="s in chartSetups" value="{s.value}">{s.label}</option>
+                    </select>
+                    <div class="tuning-bar">
+                        <span class="dim">{$t.gui.soundstage.tuning.volume}</span>
+                        <button class="pill small" each="v in volumes" key="{v.value}" class:primary="v.active" onclick="volume(v.value)">{v.label}</button>
+                        <span class="dim" if="chartWorking">{$t.gui.soundstage.tuning.working}</span>
+                    </div>
+                    <template each="c in chartList">
+                        <div class="plotbox">
+                            <div class="ylab" each="t in c.yTicks" style="top: {t.pos}px">{t.label}</div>
+                            <svg class="plot" width="{c.w}" height="{c.h}">
+                                <line class="grid" each="t in c.yTicks" x1="0" x2="{c.w}" y1="{t.pos}" y2="{t.pos}"/>
+                                <line class="guide" each="g in c.xTicks" x1="{g.pos}" x2="{g.pos}" y1="0" y2="{c.h}"/>
+                                <polyline each="l in c.faint" class="{l.cls}" fill="none" points="{points(l.values, c.w, c.h, c.min, c.max)}"/>
+                                <line each="f in c.floors" class="{f.cls}" x1="0" x2="{c.w}" y1="{f.y}" y2="{f.y}"/>
+                                <polyline each="l in c.lines" class="{l.cls}" fill="none" points="{points(l.values, c.w, c.h, c.min, c.max)}"/>
+                            </svg>
+                            <div class="xlab" each="g in c.xTicks" style="left: {g.pos}px">{g.label}</div>
+                            <div class="xlab end">{c.extent}</div>
+                            <div class="zerolab" style="top: {c.zeroY}px">{$t.gui.soundstage.tuning.chart.zero}</div>
+                        </div>
+                        <div class="legend">
+                            <span class="key" each="s in c.silent"><span class="swatch {s.cls}"></span>{s.region} <b>{s.blocks}</b></span>
+                        </div>
+                        <div class="stats">
+                            <span class="head">{$t.gui.soundstage.tuning.chart.silent}</span>
+                            <span class="head">{$t.gui.soundstage.tuning.hz.deep}</span><span class="head">{$t.gui.soundstage.tuning.hz.bass}</span><span class="head">{$t.gui.soundstage.tuning.hz.mids}</span><span class="head">{$t.gui.soundstage.tuning.hz.treble}</span>
+                            <span class="head">{$t.gui.soundstage.tuning.reach}</span><span class="head">{$t.gui.soundstage.tuning.sent}</span>
+                            <template each="t in c.stats">
+                                <span class="name" title="{t.label}">{t.label}</span>
+                                <span>{t.deep}</span><span>{t.bass}</span><span>{t.mids}</span><span>{t.treble}</span>
+                                <span class="strong">{t.reach}</span><span>{t.sent}</span>
+                            </template>
+                        </div>
+                        <p class="dim">{$t.gui.soundstage.tuning.chart.help}</p>
+                        <p class="dim" if="c.compared">{$t('gui.soundstage.tuning.chart.compare', c.compareName)}</p>
+                    </template>
+                </aside>
+            </div>
+
+            <template if="tab == 'distances'">
+                <div class="tuning-bar">
+                    <span class="dim">{$t.gui.soundstage.tuning.volume}</span>
+                    <button class="pill" each="v in volumes" key="{v.value}" class:primary="v.active" onclick="volume(v.value)">{v.label}</button>
+                    <span class="dim">{$t.gui.soundstage.tuning.walk_sky}</span>
+                    <select value="{weather}" onchange="weather($value)" aria-label="{$t.gui.soundstage.tuning.walk_sky}">
+                        <option each="s in skies" value="{s.value}">{s.label}</option>
+                    </select>
+                    <span class="dim" if="working">{$t.gui.soundstage.tuning.working}</span>
+                    <span class="grow"></span>
+                    <button class="pill" onclick="table(!table)">{table ? $t.gui.soundstage.tuning.bars.bars : $t.gui.soundstage.tuning.bars.table}</button>
+                </div>
+                <p class="dim">{$t.gui.soundstage.tuning.distances_help}</p>
+                <div class="tuning-scroll" if="!table">
+                    <p class="dim">{$t.gui.soundstage.tuning.bars.help}</p>
+                    <template each="d in barList">
+                        <div class="bar-row axis-row">
+                            <span></span>
+                            <div class="axis">
+                                <span class="axis-mark" each="a in d.axis" style="left: {a.pos}%">{a.label}</span>
+                                <span class="axis-mark guide-mark" each="g in d.guides" style="left: {g.pos}%" title="{$t.gui.soundstage.tuning.bars.guides}">{g.label}</span>
+                            </div>
+                            <span></span>
+                        </div>
+                        <div class="bar-row" each="b in d.rows" key="{b.id}">
+                            <span class="name" title="{b.about}">{b.name}</span>
+                            <div class="track" title="{b.silent}">
+                                <span class="vguide" each="g in d.guides" style="left: {g.pos}%"></span>
+                                <span class="fill" style="width: {b.reachPos}%"></span>
+                                <span class="tick {t.cls}" each="t in b.ticks" style="left: {t.pos}%" title="{t.title}"></span>
+                                <span class="cmp" if="b.comparePos >= 0" style="left: {b.comparePos}%" title="{b.compare}"></span>
+                            </div>
+                            <span class="num strong">{b.reach}</span>
+                        </div>
+                    </template>
+                </div>
+                <div class="tuning-scroll" if="table">
+                    <div class="tuning-table">
+                        <span class="head">{$t.gui.soundstage.tuning.setup}</span>
+                        <span class="head">{$t.gui.soundstage.tuning.hz.deep}</span><span class="head">{$t.gui.soundstage.tuning.hz.bass}</span><span class="head">{$t.gui.soundstage.tuning.hz.mids}</span><span class="head">{$t.gui.soundstage.tuning.hz.treble}</span>
+                        <span class="head">{$t.gui.soundstage.tuning.reach}</span><span class="head">{$t.gui.soundstage.tuning.sent}</span>
+                        <template each="d in distances" key="{d.name}">
+                            <span class="name" class:reference="d.reference" title="{d.about}">{d.name}</span>
+                            <span>{d.deep}</span><span>{d.bass}</span><span>{d.upper}</span><span>{d.treble}</span>
+                            <span class="strong">{d.reach}</span><span>{d.sent}</span>
+                        </template>
+                    </div>
+                </div>
+            </template>
+
+            <template if="tab == 'here'">
+                <div class="tuning-scroll">
+                    <p class="muted" if="hereNote">{hereNote}</p>
+                    <p class="dim" if="!known">{$t.gui.soundstage.tuning.nothing_heard}</p>
+                    <div class="here" if="known">
+                        <div class="here-total"><span class="dim">{$t.gui.soundstage.tuning.here.total}</span><span class="big">{total}</span></div>
+                        <div class="here-row here-head">
+                            <span></span><span></span>
+                            <span class="dim">{$t.gui.soundstage.tuning.here.live}</span>
+                            <span class="dim">{$t.gui.soundstage.tuning.here.steady}</span>
+                            <span class="dim">{$t.gui.soundstage.tuning.floor}</span>
+                            <span class="dim">{$t.gui.soundstage.tuning.margin}</span>
+                        </div>
+                        <div class="here-row" each="r in regions" key="{r.cls}">
+                            <span><span class="swatch {r.cls}"></span>{r.name}</span>
+                            <div class="track big-track">
+                                <span class="fill {r.cls}" class:dimmed="!r.heard" style="width: {r.fill}%"></span>
+                                <span class="peak-tick {r.cls}" class:dimmed="!r.heard" if="r.peakPos > r.fill" style="left: {r.peakPos}%"></span>
+                                <span class="floor-tick" style="left: {r.floorPos}%"></span>
+                            </div>
+                            <span class="strong">{r.level}</span>
+                            <span>{r.steady}</span>
+                            <span>{r.floor}</span>
+                            <span class:good-text="r.heard" class:danger="!r.heard">{r.margin}</span>
+                        </div>
+                        <p class="dim">{$t.gui.soundstage.tuning.here.help}</p>
+                        <p class="dim">{hereSky}</p>
+                    </div>
+                </div>
+            </template>
+        </div>
+        <footer>
+            <button class="pill" onclick="copy">{$t.gui.soundstage.tuning.copy}</button>
+            <button class="pill" onclick="paste">{$t.gui.soundstage.tuning.paste}</button>
+            <span class="grow"></span>
+            <button class="pill" class:primary="!saved" disabled="{saved}" onclick="save">{$t.gui.soundstage.tuning.save}</button>
+            <button class="pill" disabled="{saved}" onclick="revert">{$t.gui.soundstage.tuning.revert}</button>
+            <button class="pill" onclick="reset">{$t.gui.soundstage.tuning.reset}</button>
+            <button class="pill" onclick="resetAll">{$t.gui.soundstage.tuning.reset_all}</button>
+        </footer>
+    </div>
+</div>
+</body>
+</html>

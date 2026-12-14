@@ -1,0 +1,19 @@
+{
+  "unlock": "minecraft:note_block",
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "D": "minecraft:polished_deepslate",
+    "I": "minecraft:iron_ingot",
+    "N": "minecraft:note_block"
+  },
+  "pattern": [
+    "IDI",
+    "DND",
+    "DDD"
+  ],
+  "result": {
+    "count": 1,
+    "id": "soundstage:garden_bollard"
+  }
+}

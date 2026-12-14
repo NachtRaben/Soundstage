@@ -15,7 +15,7 @@ public interface VideoCapableTrack {
         return false;
     }
 
-    default boolean isStill() {
+    default boolean awaitsEncoderCheck() {
         return false;
     }
 

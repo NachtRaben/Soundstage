@@ -2,6 +2,88 @@
 
 Newest first. Each section is pasted into Modrinth and CurseForge as that version's changelog.
 
+## 1.1.0
+
+### Before you update
+
+- Sharing your computer's audio is now a separate, optional mod, Soundstage Share, needed on both the server and the game.
+- Speakers no longer have a Range setting: Gain now sets both how loud a speaker plays and how far it carries.
+- Still pictures and slideshows can no longer be shown on displays; they will come back in another form. Videos without sound still play.
+
+### Sound
+
+- A new sound model: every speaker carries about as far as the real thing would outdoors, from a home speaker across a village to a stage rig across the countryside. Bass, voices and cymbals each fade at their own pace, so music thins out gradually instead of cutting off.
+- Sound carries farther at night and less far in rain, and is quieter behind a speaker than in front of it.
+- Where a speaker stands matters: walls and corners add bass, and a block right in front muffles it.
+- Speakers playing together carry farther, like a real bass stack.
+- Above 100% volume, quiet music gets louder and carries farther. Each player sets their own loudness with the game's Jukebox/Note Blocks slider.
+- Small speakers give up their deepest notes when turned up, as real ones do; for more bass, add subwoofers. When everything is too loud at once, the game turns down for a moment instead of distorting.
+- Big setups play the speakers you hear best, fade them smoothly as you walk, and can play about twice as many speakers at once.
+- Speakers play wherever their receiver is loaded, and are in step from the first moment.
+- Stopping a receiver or a share, or leaving a world, silences the speakers at once. Music a share interrupted carries on afterwards.
+- A new Sound level meter shows how loud the music is where you stand. Turn it on under Notices & privacy in a receiver's Settings.
+
+### Speakers
+
+- Seventeen new speakers: Compact, Slim, Stage, Cardioid and Folded Horn Subwoofers, a 15-Inch PA Top, a Floorstanding Tower, a Sealed Bookshelf speaker, a Soundbar, Studio and Stage Monitors, an In-Ceiling Speaker, a PA Paging Horn, a Line Array Section, a Heritage Monitor, a Garden Bollard Speaker and a Portable Mini. Hover over one in your inventory to see what it is for.
+- Speakers go on floors, walls and ceilings, and stands and mounts lift them up. Line Array Sections stack into curved hangs, Soundbars join up and dock under a TV, and the Portable Mini plays while you carry it.
+- The speakers were retuned, and the Party Box cuts the deepest bass.
+- Speakers fade into fog and water like other blocks, are easier to click, and cost nothing when out of sight.
+- Speakers keep their settings when copied or picked up, and keep their links when moved with Carry On or Mekanism's cardboard box. Water and lava no longer wash them away.
+- The receiver's tubes warm up while it plays and cool when it stops, its needles move like a real VU meter's, and its signal light shows whether sound is arriving.
+- Parrots, allays and sculk no longer react to a speaker turned down to nothing.
+
+### Screens and video
+
+- A new video player: most films, YouTube, Twitch and web videos play with nothing installed, HDR and surround included.
+- If your computer can't play a film, the server sends a version it can. If your computer or connection can't keep up, only your picture pauses and the sound plays on.
+- Skipping shows the new spot straight away, a loading animation shows while a video starts, and picture and sound stay together.
+- Screens are sharper, thinner, and keep their picture after a trip through a portal.
+- A screen plays video while you are near it and looking at it, and otherwise shows what's playing, which saves the server and your computer work.
+- Blu-ray and DVD subtitles show, and each player picks and styles their own subtitles, in their own language by default.
+
+### The receiver
+
+- New screens for the receiver, party box, speakers, displays and subtitles, on every version of the game, with a pop-out window.
+- The queue shows each track's artist and length, adds to the end, next or now, and Clear all, removing a track or Stop can be undone.
+- Keyboard shortcuts: Space plays or pauses, Left and Right skip 10 seconds, / jumps to the add bar, Esc closes the top window.
+- One Settings with a search box that finds any setting.
+- The Speakers tab shows your speakers on a map; pick one or several to change them together.
+- The Remote and the receiver's screen reach farther: within 96 blocks of the receiver or its speakers, and farther while you can hear it.
+- A locked receiver also locks its far speakers and screens.
+- Soundstage speaks 24 more languages, each player in their own. These first translations are machine-made, and corrections are welcome.
+
+### Hive365
+
+- Hive365, an internet radio station, is built in: one click away in the Library, and it plays even where other web links aren't allowed.
+- It plays over the queue, and the queue picks up again when you stop or skip it.
+- Displays show the Hive365 TV app, where you can vote and send requests and shoutouts to the DJ.
+
+### Server owners
+
+- Operators change Soundstage's settings in game, under Server settings in a receiver's Settings, and see Stats there. `/soundstage reload` applies an edited settings file without a restart.
+- `/soundstage tuning` changes how sound behaves while the server runs.
+- `reachCap` limits how far any speaker is heard, 1,000 blocks by default.
+- Optional limits on how much video each player receives and the whole server sends, off by default. Sound is never held back.
+- Permission nodes `soundstage.receiver.add`, `.control`, `.lock` and `.link`. Everyone keeps today's access until you change them.
+- Speakers and screens not linked to a receiver follow build protection, such as spawn protection and claims.
+- With a Hive365 key, set `hive365Key` and `serverName` under `stations` to send your players' votes under your server's name.
+- Each game version works with any NeoForge build for it. Fabric needs Fabric Loader 0.19 or newer.
+- The server stops making video nobody has watched for five minutes, and a modified game can't slow the server or flood other players.
+- Add-ons can now extend Soundstage. The first three are Share, Visualizers and Media Servers.
+
+### Fixes
+
+- Ogg files repeat properly, SoundCloud plays again, and shuffle with repeat plays every song once before any comes round again.
+- A receiver whose sound stops on a rare error starts again by itself.
+- Skip or Play at the end of a track no longer drops or doubles a track.
+- Speakers linked while music plays stay in step with the others.
+- On 1.21.11 and newer, speaker parts are lit the right way up, and glass-cased speakers no longer show thin gaps.
+- Fixed a crash on 1.21.1 with Sodium, and flickering on glass receivers.
+- A display's or speaker's menu closes when its block is broken or you change worlds.
+- Stopping the server mid-song and starting it again resumes where the song was.
+- The bars on a display and on the receiver's screen show the same moment of the music.
+
 ## 1.0.1
 
 - Server owners updating from 1.0.0: your config keeps 1.0.0's lower video quality limit. To get the new, sharper default, delete the `maxVideoHeight` line from `config/soundstage.aon`.

@@ -15,9 +15,10 @@ public final class PictureSlots {
     }
 
     public synchronized PictureAdmission.Answer take(Object holder, int ceiling, PictureAdmission admission,
-                                                     long nowNanos, PictureAdmission.Room room) {
+                                                     long nowNanos, PicturePressure.Wish wish,
+                                                     PictureAdmission.Room room) {
         if (holders.contains(holder)) return new PictureAdmission.Answer(PictureAdmission.Kind.ADMITTED, null);
-        PictureAdmission.Answer answer = admission.decide(holders.size(), ceiling, nowNanos, room);
+        PictureAdmission.Answer answer = admission.decide(holders.size(), ceiling, nowNanos, wish, room);
         if (answer.admitted()) holders.add(holder);
         return answer;
     }

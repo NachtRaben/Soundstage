@@ -1,39 +1,29 @@
 package com.nachtraben.soundstage.block;
 
+import com.nachtraben.soundstage.audio.ReceiverDirectory;
 import com.nachtraben.soundstage.block.speaker.SpeakerBlock;
+import com.nachtraben.soundstage.block.speaker.SpeakerKind;
 import com.nachtraben.soundstage.client.SoundstageClientInit;
-import com.nachtraben.soundstage.core.PlacementFacing;
-import com.nachtraben.soundstage.item.SpeakerLinkItem;
 import com.nachtraben.soundstage.registry.ModBlockEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
-import org.jetbrains.annotations.NotNull;
 
 public class PartyBoxBlock extends SpeakerBlock {
     public PartyBoxBlock(Properties properties) {
-        super(properties);
+        this(SpeakerKind.PARTY_BOX, properties);
     }
 
-    @Override
-    public BlockEntity newBlockEntity(@NotNull BlockPos pos, @NotNull BlockState state) {
-        return ModBlockEntities.PARTY_BOX_BLOCK_ENTITY.get().create(pos, state);
-    }
-
-    @Override
-    public BlockState getStateForPlacement(BlockPlaceContext context) {
-        float yaw = context.getRotation();
-        return this.defaultBlockState().setValue(ROTATION,
-                PlacementFacing.rotationToward(yaw, 4));
+    protected PartyBoxBlock(SpeakerKind kind, Properties properties) {
+        super(kind, properties);
     }
 
     @Override
@@ -45,17 +35,27 @@ public class PartyBoxBlock extends SpeakerBlock {
             speaker.setYawOffset(0.0f);
             if (!level.isClientSide() && placer instanceof Player player) {
                 speaker.setOwnerUUID(player.getUUID());
+                applyCarried(level, pos, stack, speaker, player);
+                ReceiverDirectory.placed(level, pos, player.getUUID());
             }
         }
     }
 
-    //? if >=1.20.5 {
+    // Runs before add-ons are told of the placement, so they see the speaker as it will be.
+    protected void applyCarried(Level level, BlockPos pos, ItemStack stack, PartyBoxBlockEntity speaker,
+            Player placer) {
+    }
+
     @Override
-    //?}
+    protected void removed(Level level, BlockPos pos) {
+        super.removed(level, pos);
+        ReceiverDirectory.removed(level, pos);
+    }
+
+    @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
             BlockHitResult hitResult) {
-        if (player.getMainHandItem().getItem() instanceof SpeakerLinkItem
-                || player.getOffhandItem().getItem() instanceof SpeakerLinkItem) {
+        if (holdsLinkTool(player)) {
             return InteractionResult.PASS;
         }
 
@@ -76,7 +76,7 @@ public class PartyBoxBlock extends SpeakerBlock {
     @Override
     public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state,
             BlockEntityType<T> type) {
-        return createTickerHelper(type, ModBlockEntities.PARTY_BOX_BLOCK_ENTITY.get(),
+        return createTickerHelper(type, ModBlockEntities.partyBox().get(),
                 (tickLevel, tickPos, tickState, be) -> {
                     tickSpeaker(tickLevel, tickPos, be);
                     PartyBoxBlockEntity.tick(tickLevel, tickPos, tickState, be);

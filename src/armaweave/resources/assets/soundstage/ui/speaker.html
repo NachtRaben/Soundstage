@@ -1,0 +1,32 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="fonts.css">
+    <link rel="stylesheet" href="theme.css">
+    <link rel="stylesheet" href="speaker.css">
+    <link rel="stylesheet" href="canvas.css">
+</head>
+<body>
+<div class="screen">
+    <div class="panel speaker" role="dialog" aria-label="{title}">
+        <header>
+            <img src="icon:speaker" alt="">
+            <span class="title">{title}</span>
+            <span class="badge lock" if="!editable" title="{lockNote}"><img src="icon:lock" alt="">{$t.gui.soundstage.page.common.locked}</span>
+            <span class="grow"></span>
+            <button class="icon" onclick="close" title="{$t.gui.soundstage.receiver.close}" aria-label="{$t.gui.soundstage.receiver.close}"><img src="icon:close" alt=""></button>
+        </header>
+        <div class="body">
+            <p class="dim locked-note" if="!editable">{lockNote}</p>
+            <p class="dim locked-note" if="leftOut">{leftOut == 1 ? $t('gui.soundstage.page.speakers.left_out_one') : $t('gui.soundstage.page.speakers.left_out', leftOut)}</p>
+            <include src="speaker-part.html"></include>
+        </div>
+        <footer>
+            <span class="grow"></span>
+            <button class="pill" if="linked" onclick="openReceiver">{partyBox ? $t('gui.soundstage.page.speaker.open_party_box') : $t('gui.soundstage.speaker.open_receiver')}</button>
+        </footer>
+    </div>
+</div>
+</body>
+</html>

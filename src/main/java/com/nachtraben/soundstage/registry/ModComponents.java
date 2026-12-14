@@ -32,6 +32,12 @@ public class ModComponents {
                     .persistent(net.minecraft.core.GlobalPos.CODEC)
                     .networkSynchronized(net.minecraft.core.GlobalPos.STREAM_CODEC)
                     .build());
+
+    public static final RegistryEntry<DataComponentType<java.util.UUID>> PORTABLE_SESSION =
+            COMPONENTS.register("portable_session", () -> DataComponentType.<java.util.UUID>builder()
+                    .persistent(net.minecraft.core.UUIDUtil.CODEC)
+                    .networkSynchronized(net.minecraft.core.UUIDUtil.STREAM_CODEC)
+                    .build());
     //?}
 
     public static void init() {

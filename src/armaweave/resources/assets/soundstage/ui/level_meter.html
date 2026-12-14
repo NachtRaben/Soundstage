@@ -1,0 +1,32 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="fonts.css">
+    <link rel="stylesheet" href="theme.css">
+    <link rel="stylesheet" href="reset.css">
+    <link rel="stylesheet" href="level_meter.css">
+</head>
+<body>
+<div class="meter">
+    <div class="head">
+        <span class="total">{total}</span>
+        <span class="title" if="heard">{$t.gui.soundstage.meter.title}</span>
+        <span class="title" if="!heard">{$t.gui.soundstage.meter.nothing}</span>
+    </div>
+    <div class="rows">
+        <template each="r in rows">
+            <span class="name">{r.name}</span>
+            <div class="track {r.cls}">
+                <meter class="bar" min="0" max="100" value="{r.level}"></meter>
+                <meter class="quiet" min="0" max="100" value="{r.quiet}"></meter>
+                <span class="peak" if="r.showPeak" style="left: {r.peak}%"></span>
+                <span class="floor" style="left: {r.floor}%"></span>
+            </div>
+            <span class="num">{r.number}</span>
+        </template>
+    </div>
+    <div class="legend"><span class="floor-key"></span><span>{$t.gui.soundstage.meter.silent}</span></div>
+</div>
+</body>
+</html>

@@ -2,12 +2,11 @@ package com.nachtraben.soundstage.registry;
 
 import com.nachtraben.soundstage.SoundstageInit;
 import com.nachtraben.soundstage.block.ReceiverBlock;
-import com.nachtraben.soundstage.block.PartyBoxBlock;
 import com.nachtraben.soundstage.block.ScreenBlock;
-import com.nachtraben.soundstage.block.speaker.CenterSpeakerBlock;
-import com.nachtraben.soundstage.block.speaker.SatelliteSpeakerBlock;
-import com.nachtraben.soundstage.block.speaker.SpeakerBlock;
-import com.nachtraben.soundstage.block.speaker.SubwooferBlock;
+import com.nachtraben.soundstage.block.SpeakerStandBlock;
+import com.nachtraben.soundstage.block.SubPoleBlock;
+import com.nachtraben.soundstage.block.speaker.SpeakerBlockSpec.TabGroup;
+import com.nachtraben.soundstage.block.speaker.SpeakerKind;
 import dev.armadeus.armalib.platform.registry.Registrar;
 import dev.armadeus.armalib.platform.registry.RegistryEntry;
 import net.minecraft.resources.ResourceLocation;
@@ -16,6 +15,9 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
+
+import java.util.EnumMap;
+import java.util.Map;
 
 public class ModBlocks {
     public static final Registrar<Block> BLOCKS = Registrar.create(SoundstageInit.MODID, Registries.BLOCK);
@@ -29,30 +31,25 @@ public class ModBlocks {
         return properties;
     }
 
-    public static final RegistryEntry<Block> SPEAKER_BLOCK = BLOCKS.register("speaker", () ->
-            new SpeakerBlock(props("speaker").mapColor(MapColor.WOOD).sound(SoundType.WOOD).strength(1.5f, 6.0f)
-                    .noOcclusion())
-    );
+    private static final Map<SpeakerKind, RegistryEntry<Block>> SPEAKERS = new EnumMap<>(SpeakerKind.class);
 
-    public static final RegistryEntry<Block> SATELLITE_SPEAKER_BLOCK = BLOCKS.register("satellite_speaker", () ->
-            new SatelliteSpeakerBlock(props("satellite_speaker").mapColor(MapColor.WOOD).sound(SoundType.WOOD)
+    static {
+        registerSpeakers(TabGroup.SPEAKERS);
+    }
+
+    public static final RegistryEntry<Block> SPEAKER_STAND_BLOCK = BLOCKS.register("speaker_stand", () ->
+            new SpeakerStandBlock(props("speaker_stand").mapColor(MapColor.METAL).sound(SoundType.METAL)
                     .strength(1.5f, 6.0f).noOcclusion())
     );
 
-    public static final RegistryEntry<Block> CENTER_SPEAKER_BLOCK = BLOCKS.register("center_speaker", () ->
-            new CenterSpeakerBlock(props("center_speaker").mapColor(MapColor.WOOD).sound(SoundType.WOOD)
+    public static final RegistryEntry<Block> SUB_POLE_BLOCK = BLOCKS.register("sub_pole", () ->
+            new SubPoleBlock(props("sub_pole").mapColor(MapColor.METAL).sound(SoundType.METAL)
                     .strength(1.5f, 6.0f).noOcclusion())
     );
 
-    public static final RegistryEntry<Block> SUBWOOFER_BLOCK = BLOCKS.register("subwoofer", () ->
-            new SubwooferBlock(props("subwoofer").mapColor(MapColor.WOOD).sound(SoundType.WOOD).strength(1.5f, 6.0f)
-                    .noOcclusion())
-    );
-
-    public static final RegistryEntry<Block> PARTY_BOX_BLOCK = BLOCKS.register("party_box", () ->
-            new PartyBoxBlock(props("party_box").mapColor(MapColor.WOOD).sound(SoundType.WOOD).strength(1.5f, 6.0f)
-                    .noOcclusion())
-    );
+    static {
+        registerSpeakers(TabGroup.PLAYERS);
+    }
 
     public static final RegistryEntry<Block> RECEIVER_BLOCK = BLOCKS.register("receiver", () ->
             new ReceiverBlock(props("receiver").mapColor(MapColor.METAL).sound(SoundType.METAL).strength(1.5f, 6.0f)
@@ -63,6 +60,18 @@ public class ModBlocks {
             new ScreenBlock(props("screen").mapColor(MapColor.COLOR_BLACK).sound(SoundType.METAL).strength(1.5f, 6.0f)
                     .noOcclusion())
     );
+
+    // Registered under the kind's id, in the kinds' order, so the ids and their order stay as they were.
+    private static void registerSpeakers(TabGroup group) {
+        for (SpeakerKind kind : SpeakerKind.inTabGroup(group)) {
+            SPEAKERS.put(kind, BLOCKS.register(kind.id(), () -> kind.spec().newBlock(kind,
+                    props(kind.id()).noOcclusion())));
+        }
+    }
+
+    public static RegistryEntry<Block> speaker(SpeakerKind kind) {
+        return SPEAKERS.get(kind);
+    }
 
     public static void init() {
         BLOCKS.commit();

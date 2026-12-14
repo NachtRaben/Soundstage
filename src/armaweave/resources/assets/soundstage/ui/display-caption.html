@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="fonts.css">
+    <link rel="stylesheet" href="caption-fonts.css">
+    <link rel="stylesheet" href="reset.css">
+    <link rel="stylesheet" href="display-caption.css">
+</head>
+<body>
+<div class="page">
+    <div id="{capId}" class="cap" style="margin-bottom: {bottom}; font-family: {font}; font-size: {fontSize}; background: {window}; padding: {windowPad}">
+        <div class="clip" style="max-height: {maxHeight}">
+            <div id="{bodyId}" class="body">
+                <div each="l in lines" class="line" style="max-width: {l.width}; min-height: {lineHeight}; line-height: {lineHeight}">
+                    <div class="boxes" style="width: {l.width}; margin-left: {l.layerLeft}; opacity: {l.boxOpacity}"><span class="seg" style="padding: {boxPad}; background: {l.box}"><span each="r in l.runs" style="font-style: {r.slant}">{r.text}</span></span></div>
+                    <div each="e in l.edges" class="edge" style="width: {l.width}; margin-left: {e.left}; top: {e.top}; color: {e.colour}"><span class="seg" style="padding: {pad}"><span each="r in l.runs" style="font-style: {r.slant}">{r.text}</span></span></div>
+                    <div class="text"><span class="seg" style="padding: {pad}"><span each="r in l.runs" style="color: {r.colour}; font-style: {r.slant}">{r.text}</span></span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>

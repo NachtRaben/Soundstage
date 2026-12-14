@@ -1,0 +1,2 @@
+# Presets in the order the tuning page lists them, each a file of the same name with .tsv.
+averaged

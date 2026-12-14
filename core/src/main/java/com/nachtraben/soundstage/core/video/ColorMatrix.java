@@ -2,7 +2,8 @@ package com.nachtraben.soundstage.core.video;
 
 public enum ColorMatrix {
     BT601(0.299, 0.114),
-    BT709(0.2126, 0.0722);
+    BT709(0.2126, 0.0722),
+    BT2020(0.2627, 0.0593);
 
     public final double kr;
     public final double kb;
@@ -12,15 +13,12 @@ public enum ColorMatrix {
         this.kb = kb;
     }
 
-    public static ColorMatrix of(int matrixCoefficients, boolean colourDescriptionPresent,
-            int heightPixels) {
-        if (colourDescriptionPresent) {
-            if (matrixCoefficients == 1) return BT709;
-            if (matrixCoefficients == 5 || matrixCoefficients == 6 || matrixCoefficients == 7) {
-                return BT601;
-            }
-        }
-        return heightPixels >= 720 ? BT709 : BT601;
+    public int kr10000() {
+        return (int) Math.round(kr * 10_000);
+    }
+
+    public int kb10000() {
+        return (int) Math.round(kb * 10_000);
     }
 
     public Coefficients coefficients(boolean fullRange) {

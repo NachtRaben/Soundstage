@@ -3,7 +3,7 @@ package com.nachtraben.soundstage.client.render.compat;
 //? if <1.21 {
 /*import com.mojang.blaze3d.vertex.PoseStack;
 import org.joml.Matrix4f;
-import org.joml.Vector3f;
+import org.joml.Matrix3f;
 
 public interface VertexConsumer {
     VertexConsumer addVertex(float x, float y, float z);
@@ -48,14 +48,18 @@ public interface VertexConsumer {
         return addVertex(pose.pose(), x, y, z);
     }
 
+    // Written out rather than through a new vector: a shader pack's shadow replay runs this for every cached vertex.
     default VertexConsumer addVertex(Matrix4f pose, float x, float y, float z) {
-        Vector3f position = pose.transformPosition(x, y, z, new Vector3f());
-        return addVertex(position.x(), position.y(), position.z());
+        return addVertex(pose.m00() * x + pose.m10() * y + pose.m20() * z + pose.m30(),
+                pose.m01() * x + pose.m11() * y + pose.m21() * z + pose.m31(),
+                pose.m02() * x + pose.m12() * y + pose.m22() * z + pose.m32());
     }
 
     default VertexConsumer setNormal(PoseStack.Pose pose, float normalX, float normalY, float normalZ) {
-        Vector3f normal = pose.normal().transform(new Vector3f(normalX, normalY, normalZ));
-        return setNormal(normal.x(), normal.y(), normal.z());
+        Matrix3f m = pose.normal();
+        return setNormal(m.m00() * normalX + m.m10() * normalY + m.m20() * normalZ,
+                m.m01() * normalX + m.m11() * normalY + m.m21() * normalZ,
+                m.m02() * normalX + m.m12() * normalY + m.m22() * normalZ);
     }
 
     static Adapter of(com.mojang.blaze3d.vertex .VertexConsumer target) {

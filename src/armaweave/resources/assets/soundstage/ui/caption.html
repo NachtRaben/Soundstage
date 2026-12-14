@@ -1,0 +1,110 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="fonts.css">
+    <link rel="stylesheet" href="theme.css">
+    <link rel="stylesheet" href="receiver.css">
+    <link rel="stylesheet" href="speaker.css">
+    <link rel="stylesheet" href="canvas.css">
+    <style>
+        .caption-style .body { display: flex; gap: var(--space-3); }
+        .caption-style .preview-col { flex: 1.2; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0;
+            padding: var(--space-4) 0 var(--space-4) var(--space-4); }
+        .caption-style .controls { flex: 1; min-width: 0; }
+        .caption-preview { width: 100%; flex: 1 1 auto; min-height: 120px; border-radius: var(--radius-sm); }
+        .caption-style .line > span:first-child { min-width: 56px; }
+        .caption-style .line.choices { flex-direction: column; align-items: stretch; gap: var(--space-1); }
+        .caption-style .line.choices > .segmented { align-self: flex-start; }
+        .caption-style .range-row { display: flex; align-items: center; gap: var(--space-2); flex: 1; }
+        .caption-style .range-row input { flex: 1; }
+        .caption-style .value { min-width: 24px; text-align: right; }
+        .caption-style .looks { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-1); }
+        .caption-style .looks .chip-button { justify-content: center; white-space: nowrap; overflow: hidden;
+            text-overflow: ellipsis; }
+        .caption-style .swatches { flex-wrap: wrap; }
+        .caption-style .value { flex-shrink: 0; }
+        .caption-style .line .chip { max-width: none; overflow: visible; }
+        @media (max-width: 560px) {
+            .caption-style .body { flex-direction: column; overflow-y: auto; }
+            .caption-style .preview-col { flex: none; padding: var(--space-4) var(--space-4) 0; }
+            .caption-preview { flex: none; height: 90px; min-height: 0; }
+            .caption-style .controls { flex: none; }
+            .caption-style .controls > .page { flex: none; overflow: visible; }
+        }
+    </style>
+</head>
+<body>
+<div class="screen">
+    <div class="panel fill caption-style" role="dialog" aria-label="{$t.gui.soundstage.caption.title}">
+        <header>
+            <img src="icon:captions" alt="">
+            <span class="title">{$t.gui.soundstage.caption.title}</span>
+            <span class="grow"></span>
+            <button class="icon" onclick="close" title="{$t.gui.soundstage.receiver.close}" aria-label="{$t.gui.soundstage.receiver.close}"><img src="icon:close" alt=""></button>
+        </header>
+        <div class="body">
+            <div class="preview-col">
+                <canvas is="caption-preview" class="caption-preview" aria-label="{$t.gui.soundstage.caption.preview}"></canvas>
+                <p class="muted hint">{$t.gui.soundstage.caption.hint}</p>
+                <h3>{$t.gui.soundstage.caption.looks}</h3>
+                <div class="looks" role="list" aria-label="{$t.gui.soundstage.caption.looks}">
+                    <button class="chip-button" each="l in options.looks" key="{l.key}" class:active="l.key == look" onclick="look(l.key)"
+                                    title="{$t(l.name)}">{$t(l.name)}</button>
+                </div>
+                <div class="line"><span><span class="chip small" if="!look">{$t.gui.soundstage.caption.look.custom}</span></span>
+                    <button class="pill" onclick="reset">{$t.gui.soundstage.caption.reset}</button></div>
+            </div>
+            <main class="controls content">
+                <div class="page scroll">
+                    <section class="tile">
+                        <h3>{$t.gui.soundstage.caption.text}</h3>
+                        <div class="line"><span>{$t.gui.soundstage.caption.font}</span>
+                            <select value="{style.font}" onchange="set('font', $value)" aria-label="{$t.gui.soundstage.caption.font}">
+                                <option each="f in options.fonts" value="{f.key}">{$t(f.name)}</option>
+                            </select></div>
+                        <div class="line"><span>{$t.gui.soundstage.caption.size}</span>
+                            <span class="range-row"><input type="range" min="50" max="300" step="10" value="{style.size}" onchange="set('size', $value)"
+                                          aria-label="{$t.gui.soundstage.caption.size}"><span class="value">{style.size}%</span></span></div>
+                        <div class="line"><span>{$t.gui.soundstage.caption.colour}</span>
+                            <span class="swatches"><button class="swatch" each="c in options.colours" key="{c.hex}" class:active="c.rgb == style.textRgb"
+                                            style="background: {c.hex}" onclick="set('textRgb', c.hex)" title="{$t(c.name)}" aria-label="{$t(c.name)}"></button></span></div>
+                        <div class="line"><span>{$t.gui.soundstage.caption.opacity}</span>
+                            <span class="range-row"><input type="range" min="25" max="100" step="5" value="{style.textOpacity}" onchange="set('textOpacity', $value)"
+                                          aria-label="{$t.gui.soundstage.caption.opacity}"><span class="value">{style.textOpacity}%</span></span></div>
+                        <div class="line choices"><span>{$t.gui.soundstage.caption.edge}</span>
+                            <div class="segmented small"><button each="e in options.edges" key="{e.key}" class:active="e.key == style.edge" onclick="set('edge', e.key)">{$t(e.name)}</button></div></div>
+                    </section>
+                    <section class="tile">
+                        <h3>{$t.gui.soundstage.caption.behind}</h3>
+                        <div class="line"><span>{$t.gui.soundstage.caption.line_box}</span>
+                            <span class="swatches"><button class="swatch" each="c in options.colours" key="{c.hex}" class:active="c.rgb == style.boxRgb"
+                                            style="background: {c.hex}" onclick="set('boxRgb', c.hex)" title="{$t(c.name)}" aria-label="{$t(c.name)}"></button></span></div>
+                        <div class="line"><span>{$t.gui.soundstage.caption.opacity}</span>
+                            <span class="range-row"><input type="range" min="0" max="100" step="5" value="{style.boxOpacity}" onchange="set('boxOpacity', $value)"
+                                          aria-label="{$t.gui.soundstage.caption.line_box}"><span class="value">{style.boxOpacity}%</span></span></div>
+                        <div class="line"><span>{$t.gui.soundstage.caption.window}</span>
+                            <span class="swatches"><button class="swatch" each="c in options.colours" key="{c.hex}" class:active="c.rgb == style.windowRgb"
+                                            style="background: {c.hex}" onclick="set('windowRgb', c.hex)" title="{$t(c.name)}" aria-label="{$t(c.name)}"></button></span></div>
+                        <div class="line"><span>{$t.gui.soundstage.caption.opacity}</span>
+                            <span class="range-row"><input type="range" min="0" max="100" step="5" value="{style.windowOpacity}" onchange="set('windowOpacity', $value)"
+                                          aria-label="{$t.gui.soundstage.caption.window}"><span class="value">{style.windowOpacity}%</span></span></div>
+                    </section>
+                    <section class="tile">
+                        <h3>{$t.gui.soundstage.caption.placement}</h3>
+                        <div class="line choices"><span>{$t.gui.soundstage.caption.position}</span>
+                            <div class="segmented small"><button each="p in options.positions" key="{p.key}" class:active="p.key == style.position" onclick="set('position', p.key)">{$t(p.name)}</button></div></div>
+                        <div class="line"><span>{$t.gui.soundstage.caption.lines}</span>
+                            <div class="segmented small"><button each="n in [1, 2, 3]" key="{n}" class:active="n == style.lines" onclick="set('lines', n)">{n}</button></div></div>
+                        <div class="line choices"><span>{$t.gui.soundstage.caption.sound_tags}</span>
+                            <div class="segmented small"><button each="g in options.tags" key="{g.key}" class:active="g.key == style.soundTags" onclick="set('soundTags', g.key)">{$t(g.name)}</button></div></div>
+                        <label class="line"><span>{$t.gui.soundstage.caption.fade}</span>
+                            <input type="checkbox" switch checked="{style.fade}" onchange="set('fade', $value)"></label>
+                    </section>
+                </div>
+            </main>
+        </div>
+    </div>
+</div>
+</body>
+</html>

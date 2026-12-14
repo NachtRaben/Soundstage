@@ -1,57 +1,60 @@
 package com.nachtraben.soundstage.block;
 
-import com.nachtraben.soundstage.audio.AudioManager;
+import com.nachtraben.soundstage.audio.ReceiverDirectory;
 import com.nachtraben.soundstage.audio.AudioManagerState;
-import com.nachtraben.soundstage.audio.SpeakerAudience;
-import com.nachtraben.soundstage.audio.TrackScheduler;
-import com.nachtraben.soundstage.audio.video.ScreenDisplays;
-import com.nachtraben.soundstage.block.speaker.SpeakerBlockEntity;
+import com.nachtraben.soundstage.audio.link.ChunkPeek;
+import com.nachtraben.soundstage.audio.link.MemberChanges;
+import com.nachtraben.soundstage.audio.link.ReceiverMembers;
 import com.nachtraben.soundstage.block.speaker.SpeakerFinish;
 import com.nachtraben.soundstage.client.audio.AudioDecoder;
-import com.nachtraben.soundstage.client.render.StaticMesh;
-import com.nachtraben.soundstage.core.video.AudioChoice;
+import com.nachtraben.soundstage.core.dsp.SpeakerCrossovers;
+import com.nachtraben.soundstage.core.TubeHeater;
+import com.nachtraben.soundstage.core.link.MemberValidation;
+import com.nachtraben.soundstage.core.video.DisplayLayout;
 import com.nachtraben.soundstage.core.video.PictureStepMemory;
 import com.nachtraben.soundstage.core.video.SubtitleChoice;
+import com.nachtraben.soundstage.item.SpeakerLinkItem;
 import com.nachtraben.soundstage.registry.ModBlockEntities;
+import com.nachtraben.soundstage.util.WorldAccess;
+import com.nachtraben.soundstage.registry.ModComponents;
+import dev.armadeus.armalib.platform.block.ArmaBlockEntity;
 import dev.armadeus.armalib.platform.block.SaveView;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
+//? if >=1.20.5 {
+import net.minecraft.core.component.DataComponentMap;
+//?}
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
-import java.util.UUID;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-public class ReceiverBlockEntity extends BlockEntity implements IAudioReceiver {
+public class ReceiverBlockEntity extends ArmaBlockEntity implements IAudioReceiver {
+    // Far beyond any real setup; the receiver's page lists every one, and its list travels in one packet.
+    public static final int MAX_SPEAKERS = 1024;
+    // Four of the largest displays; at most MAX_SPEAKERS, which bounds the view packet's count of unloaded screens.
+    public static final int MAX_SCREENS = 4 * DisplayLayout.MAX_SPAN * DisplayLayout.MAX_SPAN;
 
-    public final transient StaticMesh renderCache =
-            new StaticMesh();
-    private String url = "";
     private boolean isPlaying = false;
-    private int volume = IAudioReceiver.DEFAULT_VOLUME;
-    private int loopMode = 0;
-    private boolean shuffle = false;
-    private String currentTrackData = "";
-    private long currentTrackPosition = 0;
-    private final List<String> queueData = new ArrayList<>();
-    private boolean stateRestored = false;
-    private final List<BlockPos> speakers = new CopyOnWriteArrayList<>();
-    private final List<BlockPos> screens = new CopyOnWriteArrayList<>();
-    private UUID ownerUUID = null;
-    private boolean isLocked = false;
+    // Its valves warm while it plays; a client's copy follows the playing the server sends.
+    private final TubeHeater heater = new TubeHeater();
+    private final ReceiverState receiverState = new ReceiverState();
+    private final CopyOnWriteArrayList<BlockPos> speakers = new CopyOnWriteArrayList<>();
+    private final CopyOnWriteArrayList<BlockPos> screens = new CopyOnWriteArrayList<>();
+    private final List<BlockPos> speakersView = Collections.unmodifiableList(speakers);
+    private final List<BlockPos> screensView = Collections.unmodifiableList(screens);
+    private final ReceiverMembers members = new ReceiverMembers();
     private boolean pictureEnabled = true;
-    private boolean levelling = false;
+    private int crossoverHz = SpeakerCrossovers.DEFAULT_HZ;
     private SpeakerFinish finish =
             SpeakerFinish.DEFAULT;
 
@@ -59,108 +62,31 @@ public class ReceiverBlockEntity extends BlockEntity implements IAudioReceiver {
         super(ModBlockEntities.RECEIVER_BLOCK_ENTITY.get(), pos, state);
     }
 
-    //? if <1.21.11 {
     @Override
-    public boolean onlyOpCanSetNbt() {
-        return true;
-    }
-    //?}
-
-    //? if >=1.21.11 {
-    /*@Override
-    protected void saveAdditional(net.minecraft.world.level.storage.ValueOutput output) {
-        super.saveAdditional(output);
-        save(SaveView.writer(output));
-    }
-
-    @Override
-    protected void loadAdditional(net.minecraft.world.level.storage.ValueInput input) {
-        super.loadAdditional(input);
-        load(SaveView.reader(input));
-    }
-    *///?} else if >=1.20.5 {
-    @Override
-    protected void saveAdditional(net.minecraft.nbt.CompoundTag tag,
-            net.minecraft.core.HolderLookup.Provider registries) {
-        super.saveAdditional(tag, registries);
-        save(SaveView.writer(tag));
-    }
-
-    @Override
-    protected void loadAdditional(net.minecraft.nbt.CompoundTag tag,
-            net.minecraft.core.HolderLookup.Provider registries) {
-        super.loadAdditional(tag, registries);
-        load(SaveView.reader(tag));
-    }
-    //?} else {
-    /*@Override
-    protected void saveAdditional(net.minecraft.nbt.CompoundTag tag) {
-        super.saveAdditional(tag);
-        save(SaveView.writer(tag));
-    }
-
-    @Override
-    public void load(net.minecraft.nbt.CompoundTag tag) {
-        super.load(tag);
-        load(SaveView.reader(tag));
-    }
-    *///?}
-
-    private void save(SaveView.Writer out) {
+    protected void save(SaveView.Writer out) {
         finish.save(out);
-        out.putString("url", url);
+        Moves.save(out, getBlockPos(), movedFrom);
         out.putBoolean("isPlaying", isPlaying);
-        out.putInt("volume", volume);
-        out.putInt("loopMode", loopMode);
-        out.putBoolean("shuffle", shuffle);
-        out.putString("currentTrackData", currentTrackData);
-        out.putLong("currentTrackPosition", currentTrackPosition);
-
-        out.putStringList("queueData", queueData);
-
-        if (ownerUUID != null) {
-            out.putUuid("ownerUUID", ownerUUID);
-        }
-        out.putBoolean("isLocked", isLocked);
+        receiverState.save(out);
         out.putBoolean("pictureEnabled", pictureEnabled);
-        out.putBoolean("levelLoudness", levelling);
-        AudioLanguageField.save(out, audioLanguage);
-
-        long[] speakerPosLongs = new long[speakers.size()];
-        for (int i = 0; i < speakers.size(); i++) {
-            speakerPosLongs[i] = speakers.get(i).asLong();
-        }
-        out.putLongArray("speakers", speakerPosLongs);
-
-        long[] screenPosLongs = new long[screens.size()];
-        for (int i = 0; i < screens.size(); i++) {
-            screenPosLongs[i] = screens.get(i).asLong();
-        }
-        out.putLongArray("screens", screenPosLongs);
+        out.putInt("crossoverHz", crossoverHz);
+        out.putLongArray("speakers", ReceiverMembers.packed(speakers));
+        out.putLongArray("screens", ReceiverMembers.packed(screens));
+        members.save(out);
     }
 
-    private void load(SaveView.Reader in) {
+    @Override
+    protected void load(SaveView.Reader in) {
+        movedFrom = Moves.load(in, this);
         finish = SpeakerFinish.load(in,
                 SpeakerFinish.DEFAULT);
-        url = in.getString("url", "");
         isPlaying = in.getBoolean("isPlaying", false);
-        volume = Mth.clamp(
-                in.getInt("volume", IAudioReceiver.DEFAULT_VOLUME),
-                IAudioReceiver.MIN_VOLUME, IAudioReceiver.MAX_VOLUME);
-        loopMode = in.getInt("loopMode", 0);
-        shuffle = in.getBoolean("shuffle", false);
-        currentTrackData = in.getString("currentTrackData", "");
-        currentTrackPosition = in.getLong("currentTrackPosition", 0L);
-
-        queueData.clear();
-        queueData.addAll(in.getStringList("queueData"));
-
-        ownerUUID = in.getUuid("ownerUUID");
-        isLocked = in.getBoolean("isLocked", false);
+        heater.power(isPlaying, System.nanoTime());
+        receiverState.load(in);
         pictureEnabled = in.getBoolean("pictureEnabled", true);
-        levelling = in.getBoolean("levelLoudness", false);
-        audioLanguage = AudioLanguageField.load(in);
+        crossoverHz = SpeakerCrossovers.orDefault(in.getInt("crossoverHz", SpeakerCrossovers.DEFAULT_HZ));
 
+        List<BlockPos> speakersWere = List.copyOf(speakers), screensWere = List.copyOf(screens);
         speakers.clear();
         for (long pos : in.getLongArray("speakers")) {
             speakers.add(BlockPos.of(pos));
@@ -170,93 +96,93 @@ public class ReceiverBlockEntity extends BlockEntity implements IAudioReceiver {
         for (long pos : in.getLongArray("screens")) {
             screens.add(BlockPos.of(pos));
         }
+        members.load(in, speakers, screens);
+        if (!speakers.equals(speakersWere) || !screens.equals(screensWere)) LinkedChanges.changed(level);
     }
 
-    public String getUrl() { return url; }
-    public void setUrl(String url) {
-        if (Objects.equals(this.url, url)) return;
-        this.url = url; setChanged(); syncToClients();
-    }
     public boolean isPlaying() { return isPlaying; }
     public void setPlaying(boolean playing) {
         if (this.isPlaying == playing) return;
         this.isPlaying = playing; setChanged(); syncToClients();
+        heater.power(playing, System.nanoTime());
     }
-    public int getVolume() { return volume; }
-    public void setVolume(int volume) {
-        int clamped = Mth.clamp(
-                volume, IAudioReceiver.MIN_VOLUME, IAudioReceiver.MAX_VOLUME);
-        if (this.volume == clamped) return;
-        this.volume = clamped; setChanged(); syncToClients();
+
+    // The valves' glow now, from 0 to 1.
+    public float tubeGlow() { return heater.glow(System.nanoTime()); }
+    @Override
+    public ReceiverState receiverState() {
+        return receiverState;
     }
-    public int getLoopMode() { return loopMode; }
-    public void setLoopMode(int loopMode) {
-        if (this.loopMode == loopMode) return;
-        this.loopMode = loopMode; setChanged(); syncToClients();
-    }
-    public boolean isShuffle() { return shuffle; }
-    public void setShuffle(boolean shuffle) {
-        if (this.shuffle == shuffle) return;
-        this.shuffle = shuffle; setChanged(); syncToClients();
-    }
-    public String getCurrentTrackData() { return currentTrackData; }
-    public void setCurrentTrackData(String currentTrackData) { this.currentTrackData = currentTrackData; setChanged(); }
-    public long getCurrentTrackPosition() { return currentTrackPosition; }
-    public void setCurrentTrackPosition(long currentTrackPosition) {
-        this.currentTrackPosition = currentTrackPosition;
+
+    @Override
+    public void receiverChanged(boolean sendToClients) {
         setChanged();
+        if (sendToClients) syncToClients();
     }
-    public List<String> getQueueData() { return queueData; }
-    public void setQueueData(List<String> data) { this.queueData.clear(); this.queueData.addAll(data); setChanged(); }
-    public List<BlockPos> getSpeakers() { return speakers; }
-    public List<BlockPos> getScreens() { return screens; }
-    public UUID getOwnerUUID() { return ownerUUID; }
-    public void setOwnerUUID(UUID uuid) { this.ownerUUID = uuid; setChanged(); }
-    public boolean isLocked() { return isLocked; }
-    private final transient SubtitleChoice.Memory subtitleChoices =
+
+    public List<BlockPos> getSpeakers() { return speakersView; }
+    public List<BlockPos> getScreens() { return screensView; }
+    public ReceiverMembers members() { return members; }
+    public boolean lists(BlockPos pos, boolean screen) { return (screen ? screens : speakers).contains(pos); }
+    public boolean full(BlockPos member, boolean screen) { return !fits(List.of(member), screen); }
+    public boolean fits(Collection<BlockPos> joining, boolean screen) {
+        return LinkReach.fits(screen ? screens : speakers, joining, screen ? MAX_SCREENS : MAX_SPEAKERS);
+    }
+    public boolean linkSpeaker(BlockPos pos) { return link(speakers, pos, false); }
+    public boolean linkScreen(BlockPos pos) { return link(screens, pos, true); }
+    public boolean unlinkSpeaker(BlockPos pos) { return unlink(speakers, pos, false); }
+    public boolean unlinkScreen(BlockPos pos) { return unlink(screens, pos, true); }
+
+    public void clearSpeakers() {
+        speakers.clear();
+        members.cleared(false);
+    }
+
+    public void clearScreens() {
+        screens.clear();
+        members.cleared(true);
+    }
+
+    // Every change to who is listed passes through here, so the member table lists exactly the same members and no
+    // way of joining passes the cap.
+    private boolean link(CopyOnWriteArrayList<BlockPos> list, BlockPos pos, boolean screen) {
+        if (full(pos, screen)) return false;
+        boolean added = list.addIfAbsent(pos);
+        if (!added && members.contains(pos, screen)) return false;
+        members.linked(level, pos, screen);
+        return true;
+    }
+
+    private boolean unlink(CopyOnWriteArrayList<BlockPos> list, BlockPos pos, boolean screen) {
+        if (!list.remove(pos)) return false;
+        if (!list.contains(pos)) members.unlinked(pos, screen);
+        return true;
+    }
+
+    // Each viewer's own subtitle choice per track, kept while the world runs and never saved.
+    private final transient SubtitleChoice.Memory viewerSubtitles =
             new SubtitleChoice.Memory();
 
-    public SubtitleChoice.Memory subtitleChoices() { return subtitleChoices; }
-
-    private final transient SubtitleChoice.Memory audioChoices =
-            new SubtitleChoice.Memory();
-
-    public SubtitleChoice.Memory audioChoices() { return audioChoices; }
-
-    private volatile String audioLanguage;
-
-    public String audioLanguage() { return audioLanguage; }
-
-    public void setAudioLanguage(String language) {
-        String tag = AudioChoice.languageTag(language);
-        if (Objects.equals(audioLanguage, tag)) return;
-        audioLanguage = tag;
-        setChanged();
-        syncToClients();
-    }
+    public SubtitleChoice.Memory viewerSubtitles() { return viewerSubtitles; }
 
     private final transient PictureStepMemory pictureSteps =
             new PictureStepMemory();
 
     public PictureStepMemory pictureSteps() { return pictureSteps; }
 
-    private transient volatile String controllerLanguage;
-
-    public String controllerLanguage() { return controllerLanguage; }
-
-    public void setControllerLanguage(String language) { this.controllerLanguage = language; }
-
     public boolean isPictureEnabled() { return pictureEnabled; }
     public void setPictureEnabled(boolean pictureEnabled) {
         if (this.pictureEnabled == pictureEnabled) return;
         this.pictureEnabled = pictureEnabled; setChanged(); syncToClients();
     }
-    public boolean isLevelling() { return levelling; }
-    public void setLevelling(boolean levelling) {
-        if (this.levelling == levelling) return;
-        this.levelling = levelling; setChanged(); syncToClients();
+    @Override
+    public int getCrossoverHz() { return crossoverHz; }
+    @Override
+    public void setCrossoverHz(int hz) {
+        int allowed = SpeakerCrossovers.orDefault(hz);
+        if (this.crossoverHz == allowed) return;
+        this.crossoverHz = allowed; setChanged(); syncToClients();
     }
-
     public SpeakerFinish getFinish() { return finish; }
 
     public void setFinish(SpeakerFinish finish) {
@@ -268,41 +194,32 @@ public class ReceiverBlockEntity extends BlockEntity implements IAudioReceiver {
 
     //? if >=1.20.5 {
     @Override
-    //? if >=1.21.11 {
-    /*protected void applyImplicitComponents(net.minecraft.core.component.DataComponentGetter input) {
-    *///?} else {
-    protected void applyImplicitComponents(BlockEntity.DataComponentInput input) {
-    //?}
-        super.applyImplicitComponents(input);
-        var stored = input.get(com.nachtraben.soundstage.registry.ModComponents.SPEAKER_FINISH.get());
+    protected void applyComponents(Components in) {
+        SpeakerFinish stored = in.get(ModComponents.SPEAKER_FINISH.get());
         if (stored != null) {
             finish = stored;
         }
     }
 
     @Override
-    protected void collectImplicitComponents(net.minecraft.core.component.DataComponentMap.Builder components) {
-        super.collectImplicitComponents(components);
-        components.set(com.nachtraben.soundstage.registry.ModComponents.SPEAKER_FINISH.get(), finish);
+    protected void collectComponents(DataComponentMap.Builder components) {
+        components.set(ModComponents.SPEAKER_FINISH.get(), finish);
+    }
+    //?}
+
+    @Override
+    protected void stripComponentKeys(SaveView.Writer out) {
+        out.remove("casing");
+        out.remove("grille");
+        Moves.forget(out, "speakers", "screens", ReceiverMembers.FORMAT_KEY, ReceiverMembers.MEMBERS_KEY);
     }
 
     @Override
-    //? if >=1.21.11 {
-    /*public void removeComponentsFromTag(net.minecraft.world.level.storage.ValueOutput tag) {
-        super.removeComponentsFromTag(tag);
-        tag.discard("casing");
-        tag.discard("grille");
-    *///?} else {
-    public void removeComponentsFromTag(CompoundTag tag) {
-        super.removeComponentsFromTag(tag);
-        tag.remove("casing");
-        tag.remove("grille");
-    //?}
-    }
-    //?}
     public void setLocked(boolean locked) {
-        if (this.isLocked == locked) return;
-        this.isLocked = locked; setChanged(); syncToClients();
+        if (!receiverState.setLocked(locked)) return;
+        setChanged(); syncToClients();
+        LinkLock.push(level, getBlockPos(), this, speakers);
+        LinkLock.push(level, getBlockPos(), this, screens);
     }
 
     @Nullable
@@ -311,39 +228,15 @@ public class ReceiverBlockEntity extends BlockEntity implements IAudioReceiver {
         return ClientboundBlockEntityDataPacket.create(this);
     }
 
+    // No member lists: a client learns them from the receiver's page, and each member names its receiver itself.
     @Override
-    //? if >=1.20.5 {
-    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
-    //?} else {
-    /*public CompoundTag getUpdateTag() {
-    *///?}
-        CompoundTag tag = new CompoundTag();
-        SaveView.Writer out = SaveView.writer(tag);
-        out.putString("url", url);
+    protected boolean writeUpdateTag(SaveView.Writer out) {
         out.putBoolean("isPlaying", isPlaying);
-        out.putInt("volume", volume);
-        out.putInt("loopMode", loopMode);
-        out.putBoolean("shuffle", shuffle);
-        out.putBoolean("isLocked", isLocked);
+        receiverState.saveControls(out);
         out.putBoolean("pictureEnabled", pictureEnabled);
-        out.putBoolean("levelLoudness", levelling);
-        AudioLanguageField.save(out, audioLanguage);
+        out.putInt("crossoverHz", crossoverHz);
         finish.save(out);
-        if (ownerUUID != null) {
-            out.putUuid("ownerUUID", ownerUUID);
-        }
-        long[] speakerPosLongs = new long[speakers.size()];
-        for (int i = 0; i < speakers.size(); i++) {
-            speakerPosLongs[i] = speakers.get(i).asLong();
-        }
-        out.putLongArray("speakers", speakerPosLongs);
-
-        long[] screenPosLongs = new long[screens.size()];
-        for (int i = 0; i < screens.size(); i++) {
-            screenPosLongs[i] = screens.get(i).asLong();
-        }
-        out.putLongArray("screens", screenPosLongs);
-        return tag;
+        return true;
     }
 
     private void syncToClients() {
@@ -353,80 +246,110 @@ public class ReceiverBlockEntity extends BlockEntity implements IAudioReceiver {
         }
     }
 
-    public static final int METER_AUDIENCE_RANGE = 64;
+    private BlockPos movedFrom;
 
-    private void publishMeterAudience(ServerLevel level, BlockPos pos) {
-        double reachSqr = (double) METER_AUDIENCE_RANGE * METER_AUDIENCE_RANGE;
-        List<ServerPlayer> listeners = new ArrayList<>();
-        for (ServerPlayer player : level.players()) {
-            if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) < reachSqr) {
-                listeners.add(player);
-            }
+    public boolean memberMoved(BlockPos from, BlockPos to, boolean screen) {
+        if (level == null) return false;
+        if (!SpeakerLinkItem.withinMesh(level, to, getBlockPos())) return false;
+        CopyOnWriteArrayList<BlockPos> list = screen ? screens : speakers;
+        // The old place is let go first, so a move never counts twice against the cap.
+        if (!from.equals(to) && list.contains(from) && !Moves.linkedTo(level, from, getBlockPos())) {
+            unlink(list, from, screen);
         }
-        SpeakerAudience.publish(level, pos, listeners);
+        if (!link(list, to.immutable(), screen) && !list.contains(to)) return false;
+        setChanged();
+        syncToClients();
+        return true;
+    }
+
+    // The table judges its members with the receiver's own move in view, as the lists do.
+    public void validateMembers() {
+        if (level instanceof ServerLevel serverLevel) {
+            members.validate(serverLevel, getBlockPos(), movedFromPacked(), mayReclaim(serverLevel));
+        }
+    }
+
+    public void memberLeft(BlockPos member, boolean screen) {
+        if (level != null) {
+            members.revalidate(level, getBlockPos(), member, screen, movedFromPacked(), mayReclaim(level));
+        }
+    }
+
+    public void peeked(int chunkX, int chunkZ, @Nullable Map<Long, ChunkPeek.Saved> found, long stamp) {
+        if (level != null) {
+            members.peeked(level, getBlockPos(), chunkX, chunkZ, found, stamp, movedFromPacked(), mayReclaim(level));
+        }
+    }
+
+    @Nullable
+    private Long movedFromPacked() {
+        return movedFrom == null ? null : movedFrom.asLong();
+    }
+
+    // A member moved with its receiver may name the receiver again, but only once the old one is gone.
+    private boolean mayReclaim(Level level) {
+        return movedFrom != null && level.isLoaded(movedFrom)
+                && !(WorldAccess.blockEntityIfLoaded(level, movedFrom) instanceof ReceiverBlockEntity);
+    }
+
+    private boolean holds(Level level, BlockPos member, BlockPos pos, boolean screen, boolean reclaim) {
+        switch (MemberValidation.judge(pos.asLong(), ReceiverMembers.seen(level, member, screen), movedFromPacked(),
+                reclaim)) {
+            case KEEP -> { }
+            case RECLAIM -> reclaim(level, member, pos, screen);
+            case UNSEEN -> { return true; }
+            default -> { return false; }
+        }
+        members.kept(level, member, screen);
+        return true;
+    }
+
+    private static void reclaim(Level level, BlockPos member, BlockPos pos, boolean screen) {
+        if (!screen) {
+            SpeakerEndpoint found = SpeakerEndpoint.at(level, member);
+            if (found != null) found.relink(pos);
+        } else if (WorldAccess.blockEntityIfLoaded(level, member) instanceof ScreenBlockEntity found) {
+            found.setReceiverPos(pos);
+        }
     }
 
     public void tick(Level level, BlockPos pos, BlockState state) {
         if (!level.isClientSide()) {
-            if (level.getGameTime() % 4 == 0) {
-                publishMeterAudience((ServerLevel) level, pos);
-            }
-
-            if (level.getGameTime() % 200 == 0) {
-                SpeakerAudience.pruneExpired(level.getGameTime());
-                ScreenDisplays.pruneExpired(level.getGameTime());
-            }
-
-            if (!stateRestored) {
-                stateRestored = true;
-                if (!currentTrackData.isEmpty() || !queueData.isEmpty()) {
-                    AudioManager.get().getOrCreatePlayer(pos, (ServerLevel) level);
-                } else if (isPlaying) {
-                    setPlaying(false);
-                }
-            }
-
-            if (level.getGameTime() % 20 == 0) {
-                TrackScheduler scheduler = AudioManager.get()
-                        .getScheduler(pos, (ServerLevel) level);
-                if (scheduler != null) {
-                    scheduler.syncMetadata();
-                }
-            }
-
-            if (level.getGameTime() % 100 == 0) {
-                TrackScheduler scheduler = AudioManager.get()
-                        .getScheduler(pos, (ServerLevel) level);
-                if (scheduler != null) {
-                    scheduler.persistToReceiver();
-                }
-            }
+            receiverState.tick((ServerLevel) level, pos, this);
 
             if (level.getGameTime() % 40 == 0) {
                 boolean changed = false;
+                boolean reclaim = mayReclaim(level);
                 List<BlockPos> toRemove = new ArrayList<>();
+                boolean allLoaded = true;
                 for (BlockPos sp : speakers) {
-                    if (!level.isLoaded(sp)) continue;
-                    if (!(level.getBlockEntity(sp) instanceof SpeakerBlockEntity speaker)
-                            || !pos.equals(speaker.getReceiverPos())) {
-                        toRemove.add(sp);
+                    if (!level.isLoaded(sp)) {
+                        allLoaded = false;
+                        continue;
                     }
+                    if (!holds(level, sp, pos, false, reclaim)) toRemove.add(sp);
                 }
                 if (!toRemove.isEmpty()) {
                     speakers.removeAll(toRemove);
+                    for (BlockPos gone : toRemove) members.unlinked(gone, false);
                     changed = true;
                 }
 
                 List<BlockPos> screensToRemove = new ArrayList<>();
                 for (BlockPos sp : screens) {
-                    if (!level.isLoaded(sp)) continue;
-                    if (!(level.getBlockEntity(sp) instanceof ScreenBlockEntity screen)
-                            || !pos.equals(screen.getReceiverPos())) {
-                        screensToRemove.add(sp);
+                    if (!level.isLoaded(sp)) {
+                        allLoaded = false;
+                        continue;
                     }
+                    if (!holds(level, sp, pos, true, reclaim)) screensToRemove.add(sp);
+                }
+                if (movedFrom != null && allLoaded) {
+                    movedFrom = null;
+                    changed = true;
                 }
                 if (!screensToRemove.isEmpty()) {
                     screens.removeAll(screensToRemove);
+                    for (BlockPos gone : screensToRemove) members.unlinked(gone, true);
                     changed = true;
                 }
 
@@ -438,25 +361,33 @@ public class ReceiverBlockEntity extends BlockEntity implements IAudioReceiver {
         }
     }
 
+    // While it plays, from the server's tick whether or not its own chunk ticks: phantoms and saved chunks are checked.
+    public void checkMembers(ServerLevel level) {
+        members.check(level, getBlockPos(), movedFromPacked(), mayReclaim(level), speakers, screens);
+    }
+
+    @Override
+    protected void loaded() {
+        MemberChanges.changed(level, getBlockPos());
+    }
+
     @Override
     public void setRemoved() {
         super.setRemoved();
         if (level != null && level.isClientSide()) {
-            AudioDecoder.removeReceiver(getBlockPos());
-            renderCache.close();
+            // A chunk unloading here is not the block going: the server may still send its sound, so it plays on.
+            // Level.hasChunk is always true on a client; the chunk source has dropped the chunk by this point.
+            if (level.getChunkSource().hasChunk(SectionPos.blockToSectionCoord(getBlockPos().getX()),
+                    SectionPos.blockToSectionCoord(getBlockPos().getZ()))) {
+                AudioDecoder.removeReceiver(getBlockPos());
+            }
         }
         if (level != null && !level.isClientSide()) {
-            SpeakerAudience.forget(level, getBlockPos());
             AudioManagerState
                     .removePlayer(getBlockPos(), (ServerLevel) level);
+            ReceiverDirectory.unloaded(level, getBlockPos());
+            ChunkPeek.forget(level, getBlockPos());
         }
     }
 
-    //? if >=1.21.11 {
-    /*@Override
-    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-        super.preRemoveSideEffects(pos, state);
-        if (level != null) ReceiverBlock.onReceiverRemoved(level, pos);
-    }
-    *///?}
 }

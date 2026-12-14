@@ -1,25 +1,21 @@
 package com.nachtraben.soundstage.network;
 
+import com.nachtraben.soundstage.SoundstageInit;
+import dev.armadeus.armalib.platform.network.Bounded;
+import dev.armadeus.armalib.platform.network.Payload;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
-import com.nachtraben.soundstage.SoundstageInit;
-
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.network.codec.StreamCodec;
 import org.jetbrains.annotations.NotNull;
 
 public class SpeakerControlC2SPacket implements CustomPacketPayload {
-    public static final ResourceLocation ID =
-            ResourceLocation.fromNamespaceAndPath(SoundstageInit.MODID, "speaker_control_c2s");
-    public static final Type<SpeakerControlC2SPacket> TYPE = new Type<>(ID);
-    public static final StreamCodec<FriendlyByteBuf, SpeakerControlC2SPacket> STREAM_CODEC = StreamCodec.ofMember(
-        SpeakerControlC2SPacket::write, SpeakerControlC2SPacket::new
-    );
+    public static final Payload<FriendlyByteBuf, SpeakerControlC2SPacket> PAYLOAD =
+            Payload.of(SoundstageInit.MODID, "speaker_control_c2s",
+                    SpeakerControlC2SPacket::write, SpeakerControlC2SPacket::new);
 
     @Override
     public @NotNull Type<? extends CustomPacketPayload> type() {
-        return TYPE;
+        return PAYLOAD.type();
     }
 
     public enum Action {
@@ -34,12 +30,19 @@ public class SpeakerControlC2SPacket implements CustomPacketPayload {
         TOGGLE_SHUFFLE,
         TOGGLE_LOCK,
         SEEK,
-        SHARE_START,
-        SHARE_STOP,
         TOGGLE_PICTURE,
         TOGGLE_LEVELLING,
-        CHOOSE_AUDIO
+        CHOOSE_AUDIO,
+        SET_CROSSOVER,
+        QUEUE_FOUND
     }
+
+    public static final int MAX_STRING_LENGTH = 4096;
+    // Where a QUEUE puts its track, in intData's low bits; the pages name them without loading the server's classes.
+    public static final int PLACE_END = 0;
+    public static final int PLACE_NEXT = 1;
+    public static final int PLACE_NOW = 2;
+    public static final int PLACE_MASK = 3;
 
     public final BlockPos pos;
     public final Action action;
@@ -65,8 +68,8 @@ public class SpeakerControlC2SPacket implements CustomPacketPayload {
 
     public SpeakerControlC2SPacket(FriendlyByteBuf buf) {
         this.pos = buf.readBlockPos();
-        this.action = buf.readEnum(Action.class);
-        this.stringData = buf.readUtf();
+        this.action = Bounded.readEnum(buf, Action.class);
+        this.stringData = buf.readUtf(MAX_STRING_LENGTH);
         this.intData = buf.readInt();
         this.longData = buf.readLong();
     }
@@ -74,7 +77,7 @@ public class SpeakerControlC2SPacket implements CustomPacketPayload {
     public void write(FriendlyByteBuf buf) {
         buf.writeBlockPos(pos);
         buf.writeEnum(action);
-        buf.writeUtf(stringData);
+        buf.writeUtf(stringData, MAX_STRING_LENGTH);
         buf.writeInt(intData);
         buf.writeLong(longData);
     }

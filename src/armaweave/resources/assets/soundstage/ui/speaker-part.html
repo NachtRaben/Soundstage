@@ -1,0 +1,60 @@
+<div class="speaker-part">
+    <div class="line" if="!tune.partyBox"><span title="{$t.gui.soundstage.page.speaker.role_hint}">{$t.gui.soundstage.page.speaker.channel}</span>
+        <select if="tune.channels.size > 1" value="{tune.channel}" onchange="tune.channel($value)" disabled="{!tune.editable}"
+                        aria-label="{$t.gui.soundstage.page.speaker.channel}">
+            <option if="tune.several && !tune.channel" value="" disabled>{$t.gui.soundstage.page.speaker.mixed}</option>
+            <option each="c in tune.channels" value="{c}">{c}</option>
+        </select>
+        <span class="dim" if="tune.channels.size == 0">{$t.gui.soundstage.page.speaker.no_shared_channel}</span>
+        <span class="muted" if="tune.channels.size == 1">{tune.channel}</span>
+    </div>
+
+    <h3 if="!tune.partyBox">{$t.gui.soundstage.speaker.sound}</h3>
+    <p class="hint" if="!tune.several && !tune.partyBox && tune.profileNote">{tune.profileNote}</p>
+    <template if="!tune.partyBox">
+        <div class="line"><span title="{$t.gui.soundstage.page.speaker.gain_tip}"><img class="label-icon" src="icon:volume" alt="">{$t.gui.soundstage.speaker.gain_label}</span>
+            <input type="range" min="0" max="100" bind="tune.volume" onchange="tune.commit"
+                          disabled="{!tune.editable}" aria-label="{$t.gui.soundstage.speaker.gain_label}">
+            <span class="value">{tune.volumeMixed ? $t('gui.soundstage.page.speaker.mixed') : tune.volume + '%'}</span></div>
+        <p class="hint">{tune.several ? $t('gui.soundstage.page.speaker.turns_these_speakers_down') : $t('gui.soundstage.page.speaker.trim_hint')}</p>
+        <div class="line"><span title="{$t.gui.soundstage.page.speaker.holds_this_speaker_s_sound_back}">{$t.gui.soundstage.speaker.delay_label}</span>
+            <input type="range" min="0" max="500" step="20" bind="tune.delay" onchange="tune.commit"
+                          disabled="{!tune.editable}" aria-label="{$t.gui.soundstage.speaker.delay_label}">
+            <span class="value">{tune.delayMixed ? $t('gui.soundstage.page.speaker.mixed') : $t('gui.soundstage.page.speaker.delay_value', tune.delay)}</span></div>
+        <p class="hint">{tune.several ? $t('gui.soundstage.page.speaker.holds_these_speakers_sound_back') : $t('gui.soundstage.page.speaker.holds_this_speaker_s_sound_back')}</p>
+    </template>
+
+    <h3 if="!tune.several">{$t.gui.soundstage.speaker.aim}</h3>
+    <p class="dim" if="tune.several">{$t.gui.soundstage.page.speaker.aim_is_set_one_speaker_at_a_time}</p>
+    <template if="!tune.several">
+    <div class="line" if="tune.supportsMount"><span title="{$t.gui.soundstage.page.speaker.mount_hint}">{$t.gui.soundstage.page.speaker.mount}</span>
+        <select value="{tune.mount}" onchange="tune.mount($value)" disabled="{!tune.editable}"
+                aria-label="{$t.gui.soundstage.page.speaker.mount}">
+            <option each="m in tune.mounts" value="{m}">{m}</option>
+        </select>
+    </div>
+    <p class="dim" if="tune.aimedByTopBox">{$t.gui.soundstage.page.speaker.hang_top_sets_aim}</p>
+    <template if="!tune.aimedByTopBox">
+    <div class="line" if="tune.supportsTilt"><span title="{$t.gui.soundstage.page.speaker.tilts_it_up_or_down_0_is_level}">{$t.gui.soundstage.speaker.pitch_label}</span>
+        <input type="range" min="{tune.minPitch}" max="{tune.maxPitch}" step="{tune.pitchStep}" data-origin="center" bind="tune.pitch"
+                      onchange="tune.commit" disabled="{!tune.editable}" aria-label="{$t.gui.soundstage.speaker.pitch_label}">
+        <span class="value">{tune.pitch}&#176;</span></div>
+    <div class="line"><span title="{$t.gui.soundstage.page.speaker.aim_turn_hint}">{$t.gui.soundstage.speaker.yaw_label}</span>
+        <input type="range" min="-180" max="180" step="5" data-origin="center" bind="tune.yaw"
+                      onchange="tune.commit" disabled="{!tune.editable}" aria-label="{$t.gui.soundstage.speaker.yaw_label}">
+        <span class="value">{tune.yaw}&#176;</span></div>
+    </template>
+    </template>
+
+    <h3>{$t.gui.soundstage.page.speaker.look}</h3>
+    <div class="line"><span title="{$t.gui.soundstage.speaker.grille_hint}">{$t.gui.soundstage.speaker.grille_label}</span>
+        <input type="checkbox" switch checked="{tune.grille}" onchange="tune.grille($value)" disabled="{!tune.editable}"
+                      aria-label="{$t.gui.soundstage.speaker.grille_label}"></div>
+    <p class="hint">{$t.gui.soundstage.speaker.grille_hint}</p>
+    <template if="!tune.several && tune.supportsMirror">
+        <div class="line"><span title="{$t.gui.soundstage.page.speaker.mirror_hint}">{$t.gui.soundstage.page.speaker.mirror}</span>
+            <input type="checkbox" switch checked="{tune.mirrored}" onchange="tune.mirror($value)" disabled="{!tune.editable}"
+                   aria-label="{$t.gui.soundstage.page.speaker.mirror}"></div>
+        <p class="hint">{$t.gui.soundstage.page.speaker.mirror_hint}</p>
+    </template>
+</div>

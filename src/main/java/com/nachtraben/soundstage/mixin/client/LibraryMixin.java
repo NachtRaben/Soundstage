@@ -2,15 +2,21 @@ package com.nachtraben.soundstage.mixin.client;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.mojang.blaze3d.audio.Library;
+import com.nachtraben.soundstage.client.ClientLifetimes;
+import com.nachtraben.soundstage.client.audio.StreamingSlots;
+import com.nachtraben.soundstage.core.acoustics.data.AcousticsData;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-//? if >=1.21 && <1.21.11 {
-import com.llamalad7.mixinextras.sugar.Local;
-import org.lwjgl.BufferUtils;
-import org.lwjgl.openal.ALC10;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
-import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+//? if <1.21.11 {
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import com.nachtraben.soundstage.core.ContextAttributes;
+import org.lwjgl.openal.ALC10;
+import org.lwjgl.system.MemoryStack;
 
 import java.nio.IntBuffer;
 //?}
@@ -18,32 +24,62 @@ import java.nio.IntBuffer;
 @Mixin(Library.class)
 public class LibraryMixin {
 
-    private static final int MIN_STREAMING_CHANNELS = 32;
+    // Vanilla allows at most 8 streaming sources; a large build of speakers needs more (voices.streaming_pool). The
+    // static pool always keeps at least half of the device's sources.
+    @Unique
+    private int soundstage$deviceSources;
+
+    @ModifyExpressionValue(method = "init",
+            at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/audio/Library;getChannelCount()I"))
+    private int soundstage$readDeviceSources(int sources) {
+        soundstage$deviceSources = sources;
+        return sources;
+    }
 
     @ModifyExpressionValue(method = "init",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Mth;clamp(III)I", ordinal = 0))
-    private int soundstage$raiseStreamingPoolFloor(int original) {
-        return Math.max(original, MIN_STREAMING_CHANNELS);
+    private int soundstage$raiseStreamingPool(int original) {
+        int streaming = Math.max(original, Math.min(AcousticsData.current().voices().streamingPool(),
+                soundstage$deviceSources / 2));
+        StreamingSlots.pool(streaming);
+        return streaming;
     }
 
-    //? if >=1.21 && <1.21.11 {
-    @Unique private static final int ALC_HRTF_SOFT = 0x1992;
-    @Unique private static final int ALC_NUM_HRTF_SPECIFIERS_SOFT = 0x1994;
-    @Unique private static final int ALC_HRTF_ID_SOFT = 0x1996;
-    @Unique private static final int ALC_OUTPUT_LIMITER_SOFT = 0x199A;
-    @Unique private static final IntBuffer soundstage$contextAttributes = BufferUtils.createIntBuffer(7);
+    @Inject(method = "init", at = @At("TAIL"))
+    private void soundstage$engineStarted(CallbackInfo ci) {
+        ClientLifetimes.SOUND_ENGINE.run(ClientLifetimes.EnginePhase.STARTED, (Library) (Object) this);
+    }
 
-    @Shadow private long currentDevice;
+    // The second pool asked is the streaming one; a speaker the engine had no slot for may be voiced again.
+    @ModifyExpressionValue(method = "releaseChannel", at = @At(value = "INVOKE",
+            target = "Lcom/mojang/blaze3d/audio/Library$ChannelPool;release(Lcom/mojang/blaze3d/audio/Channel;)Z",
+            ordinal = 1))
+    private boolean soundstage$streamingSlotFreed(boolean released) {
+        if (released) StreamingSlots.freed();
+        return released;
+    }
 
-    @ModifyArg(method = "init", at = @At(value = "INVOKE",
-            target = "Lorg/lwjgl/openal/ALC10;alcCreateContext(JLjava/nio/IntBuffer;)J"), index = 1)
-    private IntBuffer soundstage$keepHrtfRequest(IntBuffer original, @Local(argsOnly = true) boolean enableHrtf) {
-        IntBuffer attributes = soundstage$contextAttributes.clear();
-        if (ALC10.alcGetInteger(this.currentDevice, ALC_NUM_HRTF_SPECIFIERS_SOFT) > 0) {
-            boolean hrtf = enableHrtf && ALC10.alcIsExtensionPresent(this.currentDevice, "ALC_SOFT_HRTF");
-            attributes.put(ALC_HRTF_SOFT).put(hrtf ? 1 : 0).put(ALC_HRTF_ID_SOFT).put(0);
+    //? if <1.21.11 {
+    private static final int ALC_NUM_HRTF_SPECIFIERS_SOFT = 0x1994;
+
+    // A wrap, so another mod's change to the same list (extra auxiliary sends) composes with this one.
+    @WrapOperation(method = "init", at = @At(value = "INVOKE",
+            target = "Lorg/lwjgl/openal/ALC10;alcCreateContext(JLjava/nio/IntBuffer;)J"))
+    private long soundstage$requestHrtfAndLimiter(long device, IntBuffer incoming, Operation<Long> original,
+            @Local(argsOnly = true) boolean enableHrtf) {
+        // Read first: another mod's list may sit in released stack memory that the calls below reuse.
+        int[] incomingPairs = new int[incoming == null ? 0 : incoming.remaining()];
+        if (incoming != null) {
+            incoming.duplicate().get(incomingPairs);
         }
-        return attributes.put(ALC_OUTPUT_LIMITER_SOFT).put(1).put(0).flip();
+        boolean offered = ALC10.alcGetInteger(device, ALC_NUM_HRTF_SPECIFIERS_SOFT) > 0;
+        boolean hrtf = enableHrtf && ALC10.alcIsExtensionPresent(device, "ALC_SOFT_HRTF");
+        int[] merged = ContextAttributes.merge(incomingPairs, offered, hrtf);
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            IntBuffer attributes = stack.mallocInt(merged.length);
+            attributes.put(merged).flip();
+            return original.call(device, attributes);
+        }
     }
     //?}
 }

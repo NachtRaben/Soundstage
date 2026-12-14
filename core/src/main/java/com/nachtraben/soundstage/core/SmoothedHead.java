@@ -2,7 +2,7 @@ package com.nachtraben.soundstage.core;
 
 public final class SmoothedHead {
 
-    private static final long FRAME_NANOS = 20_000_000L;
+    private static final long FRAME_NANOS = AudibleClock.FRAME_NANOS;
 
     public static final long REBASE_DEADBAND_FRAMES = 2;
 

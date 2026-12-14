@@ -1,0 +1,130 @@
+<html><head><meta charset="utf-8"></head><body>
+<div class="decoders-part">
+    <div class="dec-top">
+        <p class="muted grow" if="dec.intro">{dec.intro}</p>
+        <span class="segmented small" if="dec.serverOffered">
+            <button class:active="!dec.server" onclick="dec.view('computer')">{$t.gui.soundstage.page.decoders.view_computer}</button>
+            <button class:active="dec.server" onclick="dec.view('server')">{$t.gui.soundstage.page.decoders.view_server}</button>
+        </span>
+    </div>
+    <div class="dec-pass muted" if="dec.passLine">{dec.passLine}</div>
+    <div class="dec-pass muted" if="dec.folderLine">{dec.folderLine}</div>
+    <div class="callout" if="dec.problem">{dec.problem}</div>
+    <div class="callout" if="dec.noVideo">{dec.noVideo}</div>
+    <div class="callout" if="dec.notice">{dec.notice}</div>
+    <div class="callout" if="dec.stopped">
+        <div>{$t.gui.soundstage.page.decoders.too_slow_picture_stopped}</div>
+        <div class="dim">{$t.gui.soundstage.page.decoders.stopped_hint}</div>
+    </div>
+    <div class="dec-chart" if="dec.chartShown">
+        <div class="dec-now">
+            <span class="chip small accent" if="dec.nowInUse">{$t.gui.soundstage.page.decoders.chip_in_use}</span>
+            <span class="swatch" if="dec.nowColour" style="background: {dec.nowColour}"></span>
+            <span class="decoder-name">{dec.nowLine}</span>
+            <span class="chip small {dec.healthKind}" if="dec.health">{dec.health}</span>
+        </div>
+        <canvas is="decodechart" class="chart" aria-hidden="true"></canvas>
+    </div>
+    <div class="dec-list" if="dec.decoders && !dec.server">
+        <div class="dec-head" aria-hidden="true">
+            <span class="dec-rank">#</span>
+            <span>{$t.gui.soundstage.page.decoders.col_decoder}</span>
+            <span>{$t.gui.soundstage.page.decoders.col_on}</span>
+            <span></span>
+        </div>
+        <div class="dec-line" each="d in dec.decoders" key="{d.id}" class:active="d.statusKind == 'accent'"
+                  class:off="!d.enabled" class:open="d.open">
+            <div class="dec-row" draggable="{d.rank > 0}" data-value="{d.rank}" ondrop="dec.moveTo($value, d.rank)">
+                <span class="dec-rank" onclick="dec.open(d.id)">{d.rank > 0 ? d.rank : '&#8211;'}</span>
+                <span class="dec-name" onclick="dec.open(d.id)" tabindex="0" role="button" aria-expanded="{d.open}"><span
+                            class="swatch" style="background: {d.colour}"></span><span class="decoder-name">{d.label}</span></span>
+                <span class="dec-cell"><input type="checkbox" switch checked="{d.enabled}" disabled="{!d.switchable}"
+                              onchange="dec.enable(d.id, $value)" aria-label="{d.label}"></span>
+                <span class="dec-cell" onclick="dec.open(d.id)"><span class="chip small {d.statusKind}">{d.status}</span></span>
+            </div>
+            <div class="dec-details" if="d.open && dec.details">
+                <div class="detail-line" if="dec.details.decodes"><span class="stat-label">{$t.gui.soundstage.page.decoders.can_do}</span>
+                    <span>{dec.details.decodes}</span></div>
+                <div class="detail-stats" if="dec.details.figures">
+                    <div class="stat" each="f in dec.details.figures" key="{f.label}"><span class="stat-label">{f.label}</span><span>{f.value}</span></div>
+                </div>
+                <div class="muted" if="dec.details.speed">{dec.details.speed}</div>
+                <div class="detail-line" if="dec.details.skipped" title="{dec.details.skippedWhy}"><span class="stat-label">{$t.gui.soundstage.page.decoders.skipped_label}</span>
+                    <span>{dec.details.skipped}</span></div>
+                <div class="muted" if="dec.details.problem">{dec.details.problem}</div>
+                <div class="detail-stats" if="dec.details.stopped">
+                    <div class="stat"><span class="stat-label">{$t.gui.soundstage.page.decoders.stopped}</span><span>{dec.details.stopped}</span></div>
+                    <div class="stat"><span class="stat-label">{$t.gui.soundstage.page.decoders.caught_up}</span><span>{dec.details.caughtUp}</span></div>
+                    <div class="stat" if="dec.details.copy"><span class="stat-label">{$t.gui.soundstage.page.decoders.copy_label}</span><span>{dec.details.copy}</span></div>
+                    <div class="stat"><span class="stat-label">{$t.gui.soundstage.page.decoders.reopened_label}</span><span>{dec.details.reopened}</span></div>
+                </div>
+                <div class="detail-actions">
+                    <button class="pill" onclick="dec.checkLine(d.id)">{$t.gui.soundstage.page.decoders.test}</button>
+                    <span class="grow"></span>
+                    <button class="pill" if="d.rank > 0" disabled="{d.rank <= 1}" onclick="dec.move(d.id, -1)">{$t.gui.soundstage.page.decoders.move_earlier}</button>
+                    <button class="pill" if="d.rank > 0" disabled="{d.rank >= dec.ranked}" onclick="dec.move(d.id, 1)">{$t.gui.soundstage.page.decoders.move_later}</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="dec-list dec-server" if="dec.decoders && dec.server">
+        <div class="dec-line" each="d in dec.decoders" key="{d.id}" class:off="!d.enabled" class:open="d.open">
+            <div class="dec-srow" onclick="dec.open(d.id)">
+                <span class="dec-name" tabindex="0" role="button" aria-expanded="{d.open}"><span class="swatch"
+                            style="background: {d.colour}"></span><span class="decoder-name">{d.label}</span></span>
+                <span class="dec-cell"><span class="chip small {d.statusKind}">{d.status}</span></span>
+            </div>
+            <div class="dec-desc" if="d.codecs" onclick="dec.open(d.id)">{d.codecs}</div>
+            <div class="dec-details" if="d.open && dec.details && (dec.details.decodes || dec.details.problem)">
+                <div class="detail-line" if="dec.details.decodes"><span class="stat-label">{$t.gui.soundstage.page.decoders.can_do}</span>
+                    <span>{dec.details.decodes}</span></div>
+                <div class="muted" if="dec.details.problem">{dec.details.problem}</div>
+            </div>
+        </div>
+    </div>
+    <div class="dec-packs" if="dec.server && (dec.encoders || dec.packLine)">
+        <div class="section-title">{$t.gui.soundstage.page.decoders.encoders_title}</div>
+        <div class="dec-pack" each="e in dec.encoders" key="{e.id}">
+            <div class="grow">
+                <div class="dec-pack-line"><span class="decoder-name">{e.id}</span> <span class="dim">&#183; {e.label}</span></div>
+                <div class="dim" if="e.codecs">{e.codecs}</div>
+                <div class="muted" if="e.reason">{e.reason}</div>
+            </div>
+            <span class="chip small {e.statusKind}">{e.status}</span>
+            <input type="checkbox" switch if="e.switchable" checked="{e.on}" onchange="dec.encoder(e.id, $value)" aria-label="{e.id}">
+        </div>
+        <div class="muted" if="dec.packLine">{dec.packLine}</div>
+    </div>
+    <div class="dec-packs" if="dec.packsOffered">
+        <div class="section-title">{$t.armaweave.media.packs}</div>
+        <div class="dec-pack" each="k in dec.packs" key="{k.id}">
+            <div class="grow">
+                <div class="dec-pack-line"><span class="decoder-name">{k.title}</span> <span class:dim="!k.failed"
+                            class:danger="k.failed">&#183; {k.detail}</span></div>
+                <div class="dim" if="k.adds">{k.adds}</div>
+                <div class="dim" if="k.licenceLine">{k.licenceLine}</div>
+                <div class="dec-links">
+                    <button class="link" onclick="dec.showLicence(k.id)">{$t.armaweave.media.licence}</button>
+                    <button class="link" if="k.release" onclick="dec.release(k.release)">{$t.armaweave.media.release}<img class="after" src="icon:popout" alt=""></button>
+                </div>
+            </div>
+            <button class="pill primary" if="!k.installed" disabled="{k.busy}" onclick="dec.downloadPack(k.id)">{$t.armaweave.media.download}</button>
+            <button class="pill" if="k.agreeAgain" onclick="dec.updatePack(k.id)">{$t.armaweave.media.update}</button>
+            <button class="pill" if="k.installed && !k.agreeAgain" onclick="dec.removePack(k.id)">{$t.armaweave.media.remove}</button>
+        </div>
+    </div>
+    <div class="callout dec-licence" if="dec.licence">
+        <div class="decoder-name">{dec.licence.title}</div>
+        <pre class="licence-text">{dec.licence.text}</pre>
+        <button class="pill" onclick="dec.closeLicence">{$t.armaweave.media.close}</button>
+    </div>
+    <div class="decoders-foot">
+        <span class="grow"></span>
+        <button class="pill" onclick="dec.check">{$t.gui.soundstage.page.decoders.check_again}</button>
+    </div>
+    <div class="decoders-foot" if="dec.statsOffered">
+        <span class="grow"></span>
+        <button class="link" onclick="dec.openStats">{$t.gui.soundstage.page.decoders.open_stats}</button>
+    </div>
+</div>
+</body></html>

@@ -1,5 +1,7 @@
 package com.nachtraben.soundstage.core;
 
+import java.util.Locale;
+
 public final class PlaylistPolicy {
 
     private PlaylistPolicy() {
@@ -15,6 +17,14 @@ public final class PlaylistPolicy {
         if (url.contains("start_radio=1")) return true;
         String list = queryParameter(url, "list");
         return list != null && list.startsWith("RD");
+    }
+
+    public static boolean offersChoice(String url) {
+        if (url == null) return false;
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false;
+        if (namesAList(url)) return !isGeneratedMix(url);
+        return lower.contains("soundcloud.com/") && lower.contains("/sets/") || lower.contains("bandcamp.com/album/");
     }
 
     public static boolean namesAList(String url) {

@@ -1,18 +1,21 @@
 package com.nachtraben.soundstage.item;
 
+import com.nachtraben.soundstage.audio.ReceiverActions;
+import com.nachtraben.soundstage.api.receiver.Action;
 import com.nachtraben.soundstage.block.IAudioReceiver;
 import com.nachtraben.soundstage.block.ReceiverBlockEntity;
 import com.nachtraben.soundstage.block.speaker.SpeakerFinish;
 import com.nachtraben.soundstage.network.RemoteOpenS2CPacket;
 import com.nachtraben.soundstage.util.ItemData;
 import com.nachtraben.soundstage.util.PlayerMessage;
-import com.nachtraben.soundstage.util.Players;
+import dev.armadeus.armalib.platform.Players;
 import com.nachtraben.soundstage.util.WorldAccess;
 import dev.armadeus.armalib.platform.network.Network;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -59,7 +62,9 @@ public class RemoteItem extends Item {
         BlockPos pos = context.getClickedPos();
         ItemStack stack = context.getItemInHand();
         if (level.getBlockEntity(pos) instanceof ReceiverBlockEntity receiver) {
-            if (!receiver.mayControl(player)) return InteractionResult.SUCCESS;
+            if (ReceiverActions.refusal(level, pos, receiver, player, Action.LINK) != null) {
+                return InteractionResult.SUCCESS;
+            }
             ItemData.setFinish(stack, SpeakerFinish.DEFAULT.withCasing(receiver.getFinish().casingBlock()));
         } else {
             return InteractionResult.SUCCESS;
@@ -89,7 +94,7 @@ public class RemoteItem extends Item {
     private static void open(ServerPlayer player, ItemStack stack) {
         GlobalPos link = ItemData.remoteLink(stack);
         if (link == null) {
-            PlayerMessage.actionBar(player, Component.literal("Link this remote: sneak and use it on an A/V receiver"));
+            PlayerMessage.actionBar(player, Component.translatable("chat.soundstage.remote.link_first"));
             return;
         }
         ServerLevel level = Players.level(player);
@@ -98,7 +103,7 @@ public class RemoteItem extends Item {
         if (!IAudioReceiver.withinControlRange(player, pos)) return;
         var found = WorldAccess.blockEntityIfLoaded(level, pos);
         if (!(found instanceof ReceiverBlockEntity receiver)) return;
-        if (!receiver.mayControl(player)) return;
+        if (ReceiverActions.refusal(level, pos, receiver, player, Action.CONTROL) != null) return;
         Network.sendToPlayer(player, new RemoteOpenS2CPacket(pos));
     }
 
@@ -137,19 +142,22 @@ public class RemoteItem extends Item {
                 pos.getX(), pos.getY(), pos.getZ(), dimensionName(link)).withStyle(ChatFormatting.GRAY));
     }
 
-    private static String dimensionName(GlobalPos link) {
+    // The game's own dimensions are named in the reader's language; another mod's falls back to its id's words.
+    private static Component dimensionName(GlobalPos link) {
         //? if >=1.21.11 {
-        /*String path = link.dimension().identifier().getPath();
+        /*ResourceLocation id = link.dimension().identifier();
         *///?} else {
-        String path = link.dimension().location().getPath();
+        ResourceLocation id = link.dimension().location();
         //?}
+        String path = id.getPath();
         if (path.startsWith("the_")) path = path.substring(4);
         StringBuilder name = new StringBuilder();
-        for (String word : path.split("[_/]")) {
+        for (String word : path.replace('/', '_').split("_")) {
             if (word.isEmpty()) continue;
             if (name.length() > 0) name.append(' ');
             name.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));
         }
-        return name.toString();
+        String key = "tooltip.soundstage.remote.dimension." + id.getNamespace() + "." + id.getPath().replace('/', '.');
+        return Component.translatableWithFallback(key, name.toString());
     }
 }

@@ -31,10 +31,16 @@ public final class SurroundBuffer {
         return generation;
     }
 
+    public synchronized long heldBytes() {
+        return ring == null ? 0 : (long) ring.length * Short.BYTES;
+    }
+
+    // A receiver not playing surround holds nothing: the ring is made again when surround is next written.
     public synchronized void clear() {
         generation++;
         running = false;
         endSample = firstSample;
+        ring = null;
     }
 
     public synchronized void write(int generation, long at, short[] interleaved, int samples) {
@@ -44,20 +50,31 @@ public final class SurroundBuffer {
             firstSample = at;
             endSample = at;
         }
-        for (int s = 0; s < samples; s++) {
-            int slot = (int) Math.floorMod(endSample + s, (long) CAPACITY_SAMPLES) * CHANNELS;
-            System.arraycopy(interleaved, s * CHANNELS, ring, slot, CHANNELS);
-        }
+        // Only the newest CAPACITY_SAMPLES of a longer write stay; the older ones would be overwritten in it.
+        int kept = Math.min(samples, CAPACITY_SAMPLES);
+        copy(interleaved, samples - kept, ring, endSample + samples - kept, kept, true);
         endSample += samples;
         firstSample = Math.max(firstSample, endSample - CAPACITY_SAMPLES);
     }
 
     public synchronized boolean read(long at, int samples, short[] out) {
         if (!running || ring == null || at < firstSample || at + samples > endSample) return false;
-        for (int s = 0; s < samples; s++) {
-            int slot = (int) Math.floorMod(at + s, (long) CAPACITY_SAMPLES) * CHANNELS;
-            System.arraycopy(ring, slot, out, s * CHANNELS, CHANNELS);
-        }
+        if (samples > 0) copy(out, 0, ring, at, samples, false);
         return true;
+    }
+
+    // At most two runs, split where the ring wraps; into the ring when writing, out of it otherwise.
+    private static void copy(short[] flat, int flatSample, short[] ring, long ringSample, int samples,
+                             boolean writing) {
+        int slot = (int) Math.floorMod(ringSample, (long) CAPACITY_SAMPLES);
+        int first = Math.min(samples, CAPACITY_SAMPLES - slot);
+        int rest = samples - first;
+        if (writing) {
+            System.arraycopy(flat, flatSample * CHANNELS, ring, slot * CHANNELS, first * CHANNELS);
+            if (rest > 0) System.arraycopy(flat, (flatSample + first) * CHANNELS, ring, 0, rest * CHANNELS);
+        } else {
+            System.arraycopy(ring, slot * CHANNELS, flat, flatSample * CHANNELS, first * CHANNELS);
+            if (rest > 0) System.arraycopy(ring, 0, flat, (flatSample + first) * CHANNELS, rest * CHANNELS);
+        }
     }
 }

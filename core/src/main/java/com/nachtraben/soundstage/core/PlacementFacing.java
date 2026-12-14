@@ -6,6 +6,7 @@ public final class PlacementFacing {
 
     public static final int ROTATION_STEPS = 16;
 
+    // The steepest look at a floor spot from beside it is 79.5 degrees; at 80 a subwoofer could never face up.
     public static final float VERTICAL_PITCH = 70.0f;
 
     public static float pitchToward(float placerXRot) {
@@ -19,12 +20,9 @@ public final class PlacementFacing {
         public static final Aim LEVEL = new Aim(0.0f, 0.0f);
     }
 
-    public static Aim aimAfterPlacement(float placerXRot, Aim carried) {
-        float vertical = pitchToward(placerXRot);
-        if (vertical != 0.0f || carried == null || Math.abs(carried.pitch()) >= 90.0f) {
-            return new Aim(vertical, 0.0f);
-        }
-        return carried;
+    // The aim always comes from the placement; a copied speaker carries no aim of its own.
+    public static Aim aimAfterPlacement(float placerXRot) {
+        return new Aim(pitchToward(placerXRot), 0.0f);
     }
 
     public static int rotationToward(float placerYawDegrees, int facings) {

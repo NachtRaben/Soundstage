@@ -1,0 +1,74 @@
+<html><head><meta charset="utf-8"></head><body>
+<div class="page stats scroll">
+    <div class="page-head">
+        <div class="grow stats-title">
+            <p class="muted" if="player.loaded">{player.current.title}</p>
+        </div>
+    </div>
+    <section class="stats-card" id="server-status" if="server && server.extraCards">
+        <div class="stat-label">{$t.gui.soundstage.page.stats.server_status}</div>
+        <div class="status-grid">
+            <template each="c in server.extraCards">
+                <h4 class="status-heading" if="c.kind == 'heading'">{c.label}</h4>
+                <div class="status-card" else class:good="c.kind == 'good'" class:warn="c.kind == 'warn'">
+                    <div class="dim" if="c.label">{c.label}</div>
+                    <div>{c.value}</div>
+                    <div class="dim status-detail" if="c.detail">{c.detail}</div>
+                </div>
+            </template>
+        </div>
+    </section>
+    <p class="muted" if="stats.waiting">{$t.gui.soundstage.page.decoders.server_waiting}</p>
+    <template if="!stats.waiting">
+        <section class="stats-card" id="copies">
+            <div class="stat-label">{$t.gui.soundstage.page.decoders.copies_title}</div>
+            <p class="dim" if="!stats.copies">{$t.gui.soundstage.page.decoders.copies_none}</p>
+            <div class="copy-row" each="c in stats.copies" key="{c.key}">
+                <div class="copy-main">
+                    <span class="chip small {c.wayKind}">{c.way}</span>
+                    <span class="copy-title">{c.title}</span>
+                    <span class="dim copy-place">{c.place}</span>
+                    <span class="grow"></span>
+                    <span class="muted copy-detail">{c.detail}</span>
+                    <span class="muted" if="c.pace">{c.pace}</span>
+                    <span class="muted" title="{$t.gui.soundstage.page.stats.of_one_core}">{c.cores}</span>
+                    <span class="chip small {c.stateKind}">{c.state}</span>
+                </div>
+                <div class="dim copy-reason" if="c.reason">{c.reason}</div>
+            </div>
+            <p class="dim">{$t.gui.soundstage.page.decoders.server_running_note}</p>
+        </section>
+        <h3 class="stats-heading">{$t.gui.soundstage.page.stats.this_receiver}</h3>
+        <div class="stats-grid three" if="stats.receiver">
+            <div class="stat" each="s in stats.receiver" key="{s.label}">
+                <span class="stat-label">{s.label}</span><span class="stat-value">{s.value}</span>
+                <span class="stat-label" if="s.detail">{s.detail}</span>
+            </div>
+        </div>
+        <p class="muted" if="!stats.receiver">{$t.gui.soundstage.page.decoders.server_waiting}</p>
+
+        <h3 class="stats-heading">{$t.gui.soundstage.page.stats.whole_server}</h3>
+        <div class="stats-grid four" id="activity">
+            <div class="stat" each="s in stats.now" key="{s.label + s.detail}">
+                <span class="stat-label">{s.label}</span><span class="stat-value">{s.value}</span>
+                <span class="stat-label" if="s.detail">{s.detail}</span>
+            </div>
+        </div>
+        <details class="stats-more">
+            <summary>{$t.gui.soundstage.page.stats.more}</summary>
+            <div class="stats-grid four">
+                <div class="stat" each="s in stats.memory" key="{s.label}">
+                    <span class="stat-label">{s.label}</span><span class="stat-value">{s.value}</span>
+                </div>
+            </div>
+            <h3 class="stats-heading">{$t.gui.soundstage.page.decoders.act_since}</h3>
+            <div class="stats-grid four">
+                <div class="stat" each="s in stats.since" key="{s.label}">
+                    <span class="stat-label">{s.label}</span><span class="stat-value">{s.value}</span>
+                </div>
+            </div>
+        </details>
+    </template>
+    <p class="dim">{$t.gui.soundstage.page.stats.decoders_note}</p>
+</div>
+</body></html>

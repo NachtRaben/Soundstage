@@ -11,6 +11,8 @@ public final class StreamSyncState {
     public static final long DRIFT_CONFIRM_MILLIS = 1000;
 
     public static final int PREROLL_FRAMES = 25;
+    // More than this without a frame and the next one says the sound resumed after a gap.
+    public static final long RESUME_GAP_NANOS = 200_000_000L;
 
     public enum Gap {
         END_OF_STREAM,
@@ -39,16 +41,6 @@ public final class StreamSyncState {
         return appliedDelayFrames - pendingSilenceFrames;
     }
 
-    public void beginPump(long referenceHead, long lowestSequence, long highestSequence,
-                          int delayFrames, long nowMillis) {
-        beginPump(referenceHead, -1, lowestSequence, highestSequence, delayFrames, nowMillis);
-    }
-
-    public void beginPump(long referenceHead, long groupStart, long lowestSequence,
-                          long highestSequence, int delayFrames, long nowMillis) {
-        beginPump(referenceHead, groupStart, lowestSequence, highestSequence, delayFrames, 0, nowMillis);
-    }
-
     public void beginPump(long referenceHead, long groupStart, long lowestSequence,
                           long highestSequence, int delayFrames, int latenessFrames, long nowMillis) {
         long entrySequence = nextSequence;
@@ -57,7 +49,6 @@ public final class StreamSyncState {
             long anchor = groupStart != -1 ? groupStart : referenceHead;
             if (anchor != -1) {
                 nextSequence = anchor - delayFrames;
-                anchorSeq = nextSequence;
                 lastRealDataMillis = nowMillis;
             }
         } else if (delayFrames > appliedDelayFrames) {
@@ -68,16 +59,18 @@ public final class StreamSyncState {
             int reduction = appliedDelayFrames - delayFrames;
             int cancelled = Math.min(pendingSilenceFrames, reduction);
             pendingSilenceFrames -= cancelled;
-            delayStepDelta += (reduction - cancelled);
             nextSequence += (reduction - cancelled);
             appliedDelayFrames = delayFrames;
             behindSinceMillis = -1;
         }
 
         if (lowestSequence != -1 && nextSequence < lowestSequence) {
-            floorClampDelta += lowestSequence - nextSequence;
+            long clamped = lowestSequence - nextSequence;
             if (entrySequence != -1) {
                 fellOffRingCount++;
+            } else {
+                // A first pump the floor cuts short still owes its delay: the cut part is paid in silence.
+                pendingSilenceFrames += (int) Math.min(clamped, appliedDelayFrames);
             }
             nextSequence = lowestSequence;
         }
@@ -96,8 +89,7 @@ public final class StreamSyncState {
             if (behindSinceMillis == -1) {
                 behindSinceMillis = nowMillis;
             } else if (nowMillis - behindSinceMillis > DRIFT_CONFIRM_MILLIS) {
-                recordReposition(nextSequence, target);
-                nextSequence = target;
+                repositionTo(target);
                 behindSinceMillis = -1;
             }
         } else {
@@ -106,39 +98,17 @@ public final class StreamSyncState {
     }
 
     private long repositionCount;
-    private long lastRepositionFrom, lastRepositionTo;
 
     private long fellOffRingCount;
 
     public long fellOffRingCount() { return fellOffRingCount; }
 
-    private void recordReposition(long from, long to) {
+    private void repositionTo(long sequence) {
         repositionCount++;
-        repositionDelta += to - from;
-        lastRepositionFrom = from;
-        lastRepositionTo = to;
-    }
-
-    private long realConsumed;
-    private long padsConsumed;
-    private long anchorSeq = Long.MIN_VALUE;
-    private long repositionDelta;
-    private long delayStepDelta;
-    private long floorClampDelta;
-
-    public long realConsumed() { return realConsumed; }
-    public long padsConsumed() { return padsConsumed; }
-    public long anchorSeq() { return anchorSeq; }
-
-    public long unaccounted() {
-        if (anchorSeq == Long.MIN_VALUE) return 0;
-        return nextSequence - (anchorSeq + realConsumed + padsConsumed
-                + repositionDelta + delayStepDelta + floorClampDelta);
+        nextSequence = sequence;
     }
 
     public long repositionCount() { return repositionCount; }
-    public long lastRepositionFrom() { return lastRepositionFrom; }
-    public long lastRepositionTo() { return lastRepositionTo; }
 
     public long nextSequence() {
         return nextSequence;
@@ -146,7 +116,6 @@ public final class StreamSyncState {
 
     public void frameConsumed(long nowMillis) {
         nextSequence++;
-        realConsumed++;
         lastRealDataMillis = nowMillis;
     }
 
@@ -155,7 +124,6 @@ public final class StreamSyncState {
     public boolean padConsumesSlot(long nowMillis, long lastPacketMillis) {
         if (nowMillis - lastPacketMillis <= PAD_SLOT_FRESH_MILLIS) {
             nextSequence++;
-            padsConsumed++;
             return true;
         }
         return false;
@@ -165,10 +133,7 @@ public final class StreamSyncState {
         return highestSequence != -1 && wanted > highestSequence;
     }
 
-    public Gap frameMissing(long nowMillis, long lastPacketMillis, long resyncTarget) {
-        return frameMissing(nowMillis, lastPacketMillis, resyncTarget, END_OF_STREAM_MILLIS);
-    }
-
+    // The cut is this plus the group's lead: a fixed cut fired just as a group holding a long lead ran dry.
     public static final long END_OF_STREAM_MILLIS = 1500;
 
     public Gap frameMissing(long nowMillis, long lastPacketMillis, long resyncTarget,
@@ -180,8 +145,7 @@ public final class StreamSyncState {
         boolean packetsStillArriving = nowMillis - lastPacketMillis <= DESYNC_THRESHOLD_MILLIS;
         if (packetsStillArriving && nowMillis - lastRealDataMillis > DESYNC_THRESHOLD_MILLIS) {
             if (resyncTarget != -1 && resyncTarget != nextSequence) {
-                recordReposition(nextSequence, resyncTarget);
-                nextSequence = resyncTarget;
+                repositionTo(resyncTarget);
             }
             lastRealDataMillis = nowMillis;
         }

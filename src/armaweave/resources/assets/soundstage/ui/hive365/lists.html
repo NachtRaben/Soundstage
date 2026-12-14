@@ -1,0 +1,36 @@
+<div class="pg">
+<div class="head-row">
+    <div class="back press" id="back"><img class="i24" src="icon:arrow-left"></div>
+    <div class="ptitle">{$t.gui.soundstage.hive.history.title}</div>
+</div>
+<div class="hl-cols" class:hl-history="page == 'history'" class:hl-top40="page == 'top40'">
+<div class="hl-col hl-recent">
+    <div class="hl-col-label">{$t.gui.soundstage.hive.history.recent}</div>
+    <div class="hl-list scroll" if="lists.recentState == 'rows'">
+        <div class="hl-row press" each="r, i in lists.recent" id="recent-row-{i}" class:focused="r.focused">
+            <div class="hl-letter hl-art"><img if="r.art != ''" src="{r.art}"></div>
+            <div class="col grow">
+                <div class="hl-t">{r.title}</div>
+                <div class="hl-a">{r.artist}</div>
+            </div>
+            <div class="hl-ago">{r.ago}</div>
+        </div>
+    </div>
+    <div class="hl-empty" if="lists.recentState == 'empty'">{$t.gui.soundstage.hive.history.empty}</div>
+</div>
+<div class="hl-col hl-top">
+    <div class="hl-col-label">{$t.gui.soundstage.hive.history.top40}</div>
+    <div class="hl-list scroll" if="lists.topState == 'rows'">
+        <div class="hl-row press" each="t, i in lists.top40" id="top-row-{i}" class:focused="t.focused">
+            <div class="hl-place" class:podium="t.podium">{t.place}</div>
+            <div class="hl-letter hl-art small"><img if="t.art != ''" src="{t.art}"></div>
+            <div class="col grow">
+                <div class="hl-t">{t.title}</div>
+                <div class="hl-a">{t.artist}</div>
+            </div>
+        </div>
+    </div>
+    <div class="hl-empty" if="lists.topState == 'empty'">{$t.gui.soundstage.hive.history.top40_empty}</div>
+</div>
+</div>
+</div>

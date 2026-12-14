@@ -11,7 +11,6 @@ public final class SoundstageFabricClient implements ClientModInitializer {
     public void onInitializeClient() {
         SoundstageAppearance.install(new AppearanceConfigSpec());
         SoundstageClientInit.clientEntrypoint();
-        SoundstageClientInit.clientSetup();
     }
 }
 *///?}

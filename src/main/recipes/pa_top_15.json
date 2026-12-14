@@ -1,0 +1,20 @@
+{
+  "unlock": "soundstage:stage_monitor",
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "C": "minecraft:black_concrete",
+    "I": "minecraft:iron_ingot",
+    "M": "soundstage:stage_monitor",
+    "R": "minecraft:redstone"
+  },
+  "pattern": [
+    "ICI",
+    "CMC",
+    "CRC"
+  ],
+  "result": {
+    "count": 1,
+    "id": "soundstage:pa_top_15"
+  }
+}

@@ -3,15 +3,28 @@
   "package": "com.nachtraben.soundstage.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "AllayMixin",
-    "ServerPlayerLanguageMixin"
+    "AllayMixin"
   ],
   "client": [
     "client.ChannelMixin",
+    "client.IrisShadowRendererMixin",
+    "client.LevelRendererFrustumMixin",
+    "client.LevelRendererQueueMixin",
+    "client.FeatureFrameQueueMixin",
     "client.LibraryMixin",
+    "client.MinecraftExitMixin",
+    "client.OpenAlUtilInvoker",
+    "client.OpenAlUtilMixin",
     "client.ParrotMixin",
+    "client.PickBlockCopyMixin",
+    "client.ScreenTouchMixin",
     "client.SoundEngineMixin"
   ],
+  "armalib:versions": {
+    "client.PickBlockCopyMixin": "<1.20.5",
+    "client.LevelRendererQueueMixin": "<26.2",
+    "client.LevelRendererFrustumMixin": "<26.1"
+  },
   "injectors": {
     "defaultRequire": 1
   }

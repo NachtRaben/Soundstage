@@ -1,8 +1,6 @@
 package com.nachtraben.soundstage.core;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.ShortBuffer;
+import com.nachtraben.soundstage.core.acoustics.data.AcousticsData;
 
 public final class VolumeBoost {
 
@@ -16,6 +14,7 @@ public final class VolumeBoost {
         return receiverVolume / 100.0;
     }
 
+    // LavaPlayer's own volume curve (PcmVolumeProcessor), so the 5.1 sidecar gets the gain the stereo got.
     public static int lavaPlayerMultiplier(int volume) {
         return (int) ((float) Math.tan(volume * 0.0079f) * 10000);
     }
@@ -27,12 +26,22 @@ public final class VolumeBoost {
     }
 
     public static void apply(byte[] bigEndianStereoPcm, double[] gains) {
-        ShortBuffer shorts = ByteBuffer.wrap(bigEndianStereoPcm).order(ByteOrder.BIG_ENDIAN).asShortBuffer();
-        int pairs = Math.min(shorts.limit() / 2, gains.length);
+        int pairs = Math.min(bigEndianStereoPcm.length / 4, gains.length);
         for (int i = 0; i < pairs; i++) {
-            shorts.put(i * 2, scaled(shorts.get(i * 2), gains[i]));
-            shorts.put(i * 2 + 1, scaled(shorts.get(i * 2 + 1), gains[i]));
+            int at = i * 4;
+            write(bigEndianStereoPcm, at, scaled(read(bigEndianStereoPcm, at), gains[i]));
+            write(bigEndianStereoPcm, at + 2, scaled(read(bigEndianStereoPcm, at + 2), gains[i]));
         }
+    }
+
+    // One big-endian 16-bit sample, read and written in place so a frame allocates nothing.
+    static short read(byte[] bigEndian, int at) {
+        return (short) ((bigEndian[at] << 8) | (bigEndian[at + 1] & 0xFF));
+    }
+
+    static void write(byte[] bigEndian, int at, short sample) {
+        bigEndian[at] = (byte) (sample >> 8);
+        bigEndian[at + 1] = (byte) sample;
     }
 
     public static short scaled(int sample, double gain) {
@@ -41,45 +50,43 @@ public final class VolumeBoost {
     }
 
     public static final class Limiter {
-        public static final double CEILING = 0.95;
-        static final int HOLD_SAMPLES = 48_000 * 80 / 1000;
-        static final double RELEASE_SECONDS = 0.4;
-
-        private final double releasePerSample = Math.exp(-1.0 / (48_000 * RELEASE_SECONDS));
-        private double envelope;
-        private int held;
+        private final PeakEnvelope envelope = new PeakEnvelope();
+        private final PlayedLevel played = new PlayedLevel();
         private double[] gains = new double[0];
 
         public void reset() {
-            envelope = 0;
-            held = 0;
+            envelope.reset();
+            played.reset();
         }
 
-        public double[] gains(byte[] bigEndianStereo, short[] six, double boost) {
-            return gains(bigEndianStereo, six, boost, null);
+        // What the stream plays over 100% between its peaks, in PlayedLevel's steps.
+        public int playedSteps() {
+            return played.steps();
         }
 
         public double[] gains(byte[] bigEndianStereo, short[] six, double boost, double[] preGains) {
-            ShortBuffer stereo = ByteBuffer.wrap(bigEndianStereo).order(ByteOrder.BIG_ENDIAN).asShortBuffer();
-            int samples = stereo.limit() / 2;
+            int samples = bigEndianStereo.length / 4;
             if (gains.length != samples) gains = new double[samples];
+            double ceiling = AcousticsData.current().volume().limiterCeiling();
+            double given = 0.0;
+            double out = 0.0;
             for (int i = 0; i < samples; i++) {
-                int peak = Math.max(Math.abs((int) stereo.get(i * 2)), Math.abs((int) stereo.get(i * 2 + 1)));
+                int left = read(bigEndianStereo, i * 4);
+                int right = read(bigEndianStereo, i * 4 + 2);
+                int peak = Math.max(Math.abs(left), Math.abs(right));
                 if (six != null && six.length >= (i + 1) * 6) {
                     for (int c = 0; c < 6; c++) peak = Math.max(peak, Math.abs((int) six[i * 6 + c]));
                 }
-                double gain = preGains == null ? boost : boost * preGains[i];
+                double pre = preGains == null ? 1.0 : preGains[i];
+                double gain = preGains == null ? boost : boost * pre;
                 double level = peak / FULL_SCALE * gain;
-                if (level >= envelope) {
-                    envelope = level;
-                    held = HOLD_SAMPLES;
-                } else if (held > 0) {
-                    held--;
-                } else {
-                    envelope = Math.max(level, envelope * releasePerSample);
-                }
-                gains[i] = envelope > CEILING ? gain * CEILING / envelope : gain;
+                double limited = PeakEnvelope.limited(gain, envelope.follow(level), ceiling);
+                gains[i] = limited;
+                double power = (double) left * left + (double) right * right;
+                given += power * pre * pre;
+                out += power * limited * limited;
             }
+            played.frame(given, out, samples);
             return gains;
         }
     }

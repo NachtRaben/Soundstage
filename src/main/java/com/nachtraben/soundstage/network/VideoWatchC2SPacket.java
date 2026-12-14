@@ -1,31 +1,30 @@
 package com.nachtraben.soundstage.network;
 
 import com.nachtraben.soundstage.SoundstageInit;
+import com.nachtraben.soundstage.core.video.Watching;
+import dev.armadeus.armalib.platform.network.Bounded;
+import dev.armadeus.armalib.platform.network.Payload;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.NotNull;
 
-public record VideoWatchC2SPacket(BlockPos receiverPos, boolean watching) implements CustomPacketPayload {
-    public static final ResourceLocation ID =
-            ResourceLocation.fromNamespaceAndPath(SoundstageInit.MODID, "video_watch_c2s");
-    public static final Type<VideoWatchC2SPacket> TYPE = new Type<>(ID);
-    public static final StreamCodec<FriendlyByteBuf, VideoWatchC2SPacket> STREAM_CODEC =
-            StreamCodec.ofMember(VideoWatchC2SPacket::write, VideoWatchC2SPacket::read);
+public record VideoWatchC2SPacket(BlockPos receiverPos, Watching state) implements CustomPacketPayload {
+    public static final Payload<FriendlyByteBuf, VideoWatchC2SPacket> PAYLOAD =
+            Payload.of(SoundstageInit.MODID, "video_watch_c2s", VideoWatchC2SPacket::write, VideoWatchC2SPacket::read);
 
     private static VideoWatchC2SPacket read(FriendlyByteBuf buf) {
-        return new VideoWatchC2SPacket(buf.readBlockPos(), buf.readBoolean());
+        BlockPos pos = buf.readBlockPos();
+        return new VideoWatchC2SPacket(pos, Bounded.of(buf.readByte(), Watching.class));
     }
 
     private void write(FriendlyByteBuf buf) {
         buf.writeBlockPos(receiverPos);
-        buf.writeBoolean(watching);
+        buf.writeByte(state.ordinal());
     }
 
     @Override
     public @NotNull Type<? extends CustomPacketPayload> type() {
-        return TYPE;
+        return PAYLOAD.type();
     }
 }

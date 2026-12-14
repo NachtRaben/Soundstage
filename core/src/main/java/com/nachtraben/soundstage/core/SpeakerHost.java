@@ -1,22 +1,22 @@
 package com.nachtraben.soundstage.core;
 
-import java.util.Set;
+import java.util.Collection;
 
-public interface SpeakerHost {
+public interface SpeakerHost<K> {
 
-    Set<SpeakerId> heldSpeakers();
+    // The speakers holding a voice now; the dispatch reads it through before it releases or begins any.
+    Collection<K> heldSpeakers();
 
-    boolean needsRestart(SpeakerId speaker);
+    boolean holds(K speaker);
 
-    boolean hasLostItsChannel(SpeakerId speaker);
+    boolean needsRestart(K speaker);
 
-    boolean hasChannel(SpeakerId speaker);
+    boolean hasLostItsChannel(K speaker);
 
-    void release(SpeakerId speaker);
 
-    void begin(SpeakerId speaker);
+    void release(K speaker);
 
-    void traceWithoutChannel(SpeakerId speaker, byte[] stereoPcm, long sequence);
+    void begin(K speaker);
 
     void keepAlive();
 }

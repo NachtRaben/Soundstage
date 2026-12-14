@@ -1,0 +1,50 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="fonts.css">
+    <link rel="stylesheet" href="reset.css">
+    <link rel="stylesheet" href="station-card.css">
+    <link rel="stylesheet" href="hive365/marquee.css">
+</head>
+<body>
+<div class="card" style="{colours} {back}">
+    <div class="tv" style="{tv}">
+        <img class="abs logo bee" style="{logoAt}" src="icon:hive-bee">
+        <div class="abs station" style="{stationAt}">{station}</div>
+        <div class="abs onair" style="{onairAt}">
+            <div class="abs avatar">
+                <img class="photo" if="avatar != ''" src="{avatar}">
+                <img class="bee" else src="icon:hive-bee">
+            </div>
+            <div class="abs name marq" style="{nameTop} {nameW}"><span>{onAir}</span></div>
+            <div class="abs sub" style="{nameW}" if="sub">
+                <div class="chip" if="!live">{autoDj}</div>
+                <div class="show marq" if="show != ''"><span>{show}</span></div>
+            </div>
+            <div class="abs djftw"><img src="icon:djftw"><span>{djftw}</span></div>
+        </div>
+        <div class="abs art" style="{artAt}">
+            <img class="cover" style="{fit}" if="cover != ''" src="{cover}">
+            <img class="bee" style="{beeFit}" else src="icon:hive-bee">
+        </div>
+        <div class="abs col" style="{colAt}">
+            <div class="abs title marq" style="{titleWidth}"><span>{title}</span></div>
+            <div class="abs artist marq" style="{titleWidth}"><span>{artist}</span></div>
+            <div class="abs times" style="{titleWidth}"><span>{elapsed}</span><span>{total}</span></div>
+            <div class="abs vote" style="{poonAt}"><div class="circle"><img src="icon:thumbs-down"></div><span>{poon}</span></div>
+            <div class="abs vote" style="{choonAt}"><div class="circle"><img src="icon:thumbs-up"></div><span>{choon}</span></div>
+            <div each="t in tiles" class="abs tile" style="{t.style}">
+                <div class="abs pic">
+                    <img class="cover" if="t.art != ''" src="{t.art}">
+                    <img class="bee" else src="icon:hive-bee">
+                </div>
+                <div class="abs label" style="{t.textWidth}">{t.label}</div>
+                <div class="abs t marq" style="{t.textWidth}"><span>{t.title}</span></div>
+                <div class="abs a marq" style="{t.textWidth}"><span>{t.artist}</span></div>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>

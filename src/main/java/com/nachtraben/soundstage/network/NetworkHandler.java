@@ -1,240 +1,237 @@
 package com.nachtraben.soundstage.network;
 
+import com.nachtraben.soundstage.addon.ReceiverHooks;
+import com.nachtraben.soundstage.api.receiver.Action;
 import com.nachtraben.soundstage.audio.AudioManager;
 import com.nachtraben.soundstage.audio.AudioManagerState;
-import com.nachtraben.soundstage.audio.LiveInputSessions;
-import com.nachtraben.soundstage.audio.MetadataViewers;
-import com.nachtraben.soundstage.audio.SpeakerAudience;
+import com.nachtraben.soundstage.audio.ControlRange;
+import com.nachtraben.soundstage.audio.ReceiverActions;
+import com.nachtraben.soundstage.audio.ReceiverAudience;
+import com.nachtraben.soundstage.audio.ReceiverAudiences;
+import com.nachtraben.soundstage.audio.ReceiverDirectory;
+import com.nachtraben.soundstage.audio.ReceiverNotices;
+import com.nachtraben.soundstage.audio.ReceiverViews;
+import com.nachtraben.soundstage.audio.ServerTuning;
+import com.nachtraben.soundstage.audio.SpeakerSettingsTold;
 import com.nachtraben.soundstage.audio.TrackScheduler;
+import com.nachtraben.soundstage.audio.media.ArtworkRelay;
+import com.nachtraben.soundstage.audio.media.LibraryBrowseRequests;
 import com.nachtraben.soundstage.audio.media.MediaBrowseRequests;
+import com.nachtraben.soundstage.audio.video.PlayerConnections;
+import com.nachtraben.soundstage.audio.video.SubtitleLanguages;
 import com.nachtraben.soundstage.audio.video.VideoRelay;
+import com.nachtraben.soundstage.audio.video.ViewerCapabilities;
 import com.nachtraben.soundstage.block.IAudioReceiver;
+import com.nachtraben.soundstage.block.LinkLock;
 import com.nachtraben.soundstage.block.ReceiverBlockEntity;
 import com.nachtraben.soundstage.block.ScreenBlock;
 import com.nachtraben.soundstage.block.ScreenBlockEntity;
+import com.nachtraben.soundstage.block.SpeakerEndpoint;
 import com.nachtraben.soundstage.block.speaker.AbstractSpeakerBlock;
-import com.nachtraben.soundstage.block.speaker.SpeakerBlockEntity;
-import com.nachtraben.soundstage.client.ClientNetworkHandler;
-import com.nachtraben.soundstage.client.SoundstageClientInit;
-import com.nachtraben.soundstage.client.audio.AudioDecoder;
-import com.nachtraben.soundstage.client.audio.LiveInputClient;
-import com.nachtraben.soundstage.client.gui.AudioPlayerScreen;
-import com.nachtraben.soundstage.client.gui.MediaBrowseScreen;
-import com.nachtraben.soundstage.client.gui.NowPlayingToast;
-import com.nachtraben.soundstage.client.video.ClientDisplayInfo;
-import com.nachtraben.soundstage.client.video.ClientSubtitleOptions;
-import com.nachtraben.soundstage.client.video.ClientSubtitles;
-import com.nachtraben.soundstage.client.video.ClientVideoReceivers;
-import com.nachtraben.soundstage.config.SoundstageAppearance;
-import com.nachtraben.soundstage.config.SoundstageConfig;
+import com.nachtraben.soundstage.block.speaker.SpeakerMount;
+import com.nachtraben.soundstage.block.speaker.SpeakerSettings;
 import com.nachtraben.soundstage.core.ChannelMode;
+import com.nachtraben.soundstage.core.PlayerText;
+import com.nachtraben.soundstage.core.link.MemberTable;
 import com.nachtraben.soundstage.core.video.DisplayLayout;
 import com.nachtraben.soundstage.item.SpeakerLinkItem;
-import com.nachtraben.soundstage.util.PlayerMessage;
-import com.nachtraben.soundstage.util.Players;
+import com.nachtraben.soundstage.network.ReceiverNoticeS2CPacket.Severity;
 import com.nachtraben.soundstage.util.WorldAccess;
 import dev.armadeus.armalib.core.network.HandlerThread;
-import dev.armadeus.armalib.platform.client.ClientNetwork;
+import dev.armadeus.armalib.platform.Players;
 import dev.armadeus.armalib.platform.network.Network;
 import dev.armadeus.armalib.platform.network.ServerPayloadContext;
-import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 public class NetworkHandler {
 
-    public static void initClient() {
-        ClientNetwork.handle(AudioPacket.TYPE, (payload, context) -> {
-            AudioDecoder.handlePacket(payload);
-        });
-        ClientNetwork.handle(OAuthRequestS2CPacket.TYPE, (payload, context) -> {
-            context.queue(() -> ClientNetworkHandler.handleOAuthRequest(payload));
-        });
-        ClientNetwork.handle(SpeakerMetadataS2CPacket.TYPE, (payload, context) -> {
-            context.queue(() -> {
-                if (Minecraft.getInstance().screen instanceof AudioPlayerScreen screen) {
-                    screen.updateMetadata(payload);
-                }
-            });
-        });
-        ClientNetwork.handle(NowPlayingS2CPacket.TYPE, (payload, context) -> {
-            context.queue(() -> {
-                if (!SoundstageAppearance.trackChangeToast()) return;
-                String artwork = SoundstageAppearance.trackChangeToastArtwork()
-                        ? payload.getArtworkUrl() : "";
-                NowPlayingToast.show(
-                        payload.getReceiverPos(), payload.getTitle(), payload.getArtist(), artwork);
-            });
-        });
-        ClientNetwork.handle(LiveInputStateS2CPacket.TYPE, (payload, context) -> {
-            context.queue(() -> LiveInputClient.onServerState(payload));
-        });
-        ClientNetwork.handle(VideoPacket.TYPE, (payload, context) -> {
-            context.queue(() -> ClientVideoReceivers.handle(payload));
-        });
-        ClientNetwork.handle(SubtitlePacket.TYPE, (payload, context) -> {
-            context.queue(() -> ClientSubtitles.handle(payload));
-        });
-        ClientNetwork.handle(SubtitleOptionsS2CPacket.TYPE, (payload, context) ->
-                context.queue(() -> ClientSubtitleOptions.handle(payload)));
-        ClientNetwork.handle(DisplayInfoS2CPacket.TYPE, (payload, context) -> {
-            context.queue(() -> ClientDisplayInfo.handle(payload));
-        });
-        ClientNetwork.handle(RemoteOpenS2CPacket.TYPE, (payload, context) ->
-                context.queue(() -> SoundstageClientInit.openFromRemote(payload.receiverPos())));
-        ClientNetwork.handle(MediaBrowseReplyS2CPacket.TYPE, (payload, context) -> {
-            context.queue(() -> {
-                if (Minecraft.getInstance().screen instanceof MediaBrowseScreen screen) {
-                    screen.updateResults(payload);
-                }
-            });
-        });
-    }
-
     public static void init() {
-        Network.playToClient(AudioPacket.TYPE, AudioPacket.STREAM_CODEC, HandlerThread.NETWORK);
-        Network.playToClient(OAuthRequestS2CPacket.TYPE, OAuthRequestS2CPacket.STREAM_CODEC, HandlerThread.MAIN);
-        Network.playToClient(SpeakerMetadataS2CPacket.TYPE, SpeakerMetadataS2CPacket.STREAM_CODEC, HandlerThread.MAIN);
-        Network.playToClient(NowPlayingS2CPacket.TYPE, NowPlayingS2CPacket.STREAM_CODEC, HandlerThread.MAIN);
-        Network.playToClient(LiveInputStateS2CPacket.TYPE, LiveInputStateS2CPacket.STREAM_CODEC, HandlerThread.MAIN);
-        Network.playToClient(VideoPacket.TYPE, VideoPacket.STREAM_CODEC, HandlerThread.MAIN);
-        Network.playToClient(MediaBrowseReplyS2CPacket.TYPE, MediaBrowseReplyS2CPacket.STREAM_CODEC,
-                HandlerThread.MAIN);
-        Network.playToClient(SubtitlePacket.TYPE, SubtitlePacket.STREAM_CODEC, HandlerThread.MAIN);
-        Network.playToClient(SubtitleOptionsS2CPacket.TYPE, SubtitleOptionsS2CPacket.STREAM_CODEC, HandlerThread.MAIN);
-        Network.playToClient(RemoteOpenS2CPacket.TYPE, RemoteOpenS2CPacket.STREAM_CODEC, HandlerThread.MAIN);
-        Network.playToClient(DisplayInfoS2CPacket.TYPE, DisplayInfoS2CPacket.STREAM_CODEC, HandlerThread.MAIN);
+        Network.playToClient(AudioPacket.PAYLOAD, HandlerThread.NETWORK);
+        Network.playToClient(ListenS2CPacket.PAYLOAD, HandlerThread.NETWORK);
+        Network.playToClient(OAuthRequestS2CPacket.PAYLOAD, HandlerThread.MAIN);
+        Network.playToClient(ReceiverViewS2CPacket.PAYLOAD, HandlerThread.MAIN);
+        Network.playToClient(ReceiverNoticeS2CPacket.PAYLOAD, HandlerThread.MAIN);
+        Network.playToClient(NowPlayingS2CPacket.PAYLOAD, HandlerThread.MAIN);
+        Network.playToClient(VideoPacket.PAYLOAD, HandlerThread.MAIN);
+        // Echoed as the connection reads it: a long frame on the viewer's game is not a slow connection.
+        Network.playToClient(VideoMarkS2CPacket.PAYLOAD, HandlerThread.NETWORK);
+        Network.playToClient(MediaBrowseReplyS2CPacket.PAYLOAD, HandlerThread.MAIN);
+        Network.playToClient(LibraryPageS2CPacket.PAYLOAD, HandlerThread.MAIN);
+        Network.playToClient(SubtitlePacket.PAYLOAD, HandlerThread.MAIN);
+        Network.playToClient(SubtitlePicturePacket.PAYLOAD, HandlerThread.MAIN);
+        Network.playToClient(SubtitleOptionsS2CPacket.PAYLOAD, HandlerThread.MAIN);
+        Network.playToClient(RemoteOpenS2CPacket.PAYLOAD, HandlerThread.MAIN);
+        Network.playToClient(DisplayInfoS2CPacket.PAYLOAD, HandlerThread.MAIN);
+        Network.playToClient(VideoNoticeS2CPacket.PAYLOAD, HandlerThread.MAIN);
+        Network.playToClient(PlayStateS2CPacket.PAYLOAD, HandlerThread.MAIN);
+        Network.playToClient(SpeakerSettingsS2CPacket.PAYLOAD, HandlerThread.MAIN);
+        Network.playToClient(ArtworkS2CPacket.PAYLOAD, HandlerThread.MAIN);
+        Network.playToClient(VideoServerStatsS2CPacket.PAYLOAD, HandlerThread.MAIN);
+        Network.playToClient(PortableCarrierS2CPacket.PAYLOAD, HandlerThread.MAIN);
+        Network.playToClient(TuningS2CPacket.PAYLOAD, HandlerThread.MAIN);
 
-        Network.playToServer(LiveAudioC2SPacket.TYPE, LiveAudioC2SPacket.STREAM_CODEC, HandlerThread.NETWORK,
-                (payload, context) -> {
-            LiveInputSessions.offer(context.player().getUUID(), payload.opus);
-        });
-        Network.playToServer(SpeakerControlC2SPacket.TYPE, SpeakerControlC2SPacket.STREAM_CODEC, HandlerThread.MAIN,
+        Network.playToServer(SpeakerControlC2SPacket.PAYLOAD, HandlerThread.MAIN,
                 NetworkHandler::handleSpeakerControlPacket);
-        Network.playToServer(SpeakerRoutingC2SPacket.TYPE, SpeakerRoutingC2SPacket.STREAM_CODEC, HandlerThread.MAIN,
-                NetworkHandler::handleSpeakerRoutingPacket);
-        Network.playToServer(SpeakerAimC2SPacket.TYPE, SpeakerAimC2SPacket.STREAM_CODEC, HandlerThread.MAIN,
-                NetworkHandler::handleSpeakerAimPacket);
-        Network.playToServer(SpeakerRangeC2SPacket.TYPE, SpeakerRangeC2SPacket.STREAM_CODEC, HandlerThread.MAIN,
-                NetworkHandler::handleSpeakerRangePacket);
-        Network.playToServer(SpeakerGrilleC2SPacket.TYPE, SpeakerGrilleC2SPacket.STREAM_CODEC, HandlerThread.MAIN,
-                NetworkHandler::handleSpeakerGrillePacket);
-        Network.playToServer(QueueOpC2SPacket.TYPE, QueueOpC2SPacket.STREAM_CODEC, HandlerThread.MAIN,
-                NetworkHandler::handleQueueOpPacket);
-        Network.playToServer(SpeakerDelayC2SPacket.TYPE, SpeakerDelayC2SPacket.STREAM_CODEC, HandlerThread.MAIN,
-                NetworkHandler::handleSpeakerDelayPacket);
-        Network.playToServer(SpeakerVolumeC2SPacket.TYPE, SpeakerVolumeC2SPacket.STREAM_CODEC, HandlerThread.MAIN,
-                NetworkHandler::handleSpeakerVolumePacket);
-        Network.playToServer(MediaBrowseRequestC2SPacket.TYPE, MediaBrowseRequestC2SPacket.STREAM_CODEC,
-                HandlerThread.MAIN, NetworkHandler::handleMediaBrowseRequest);
-        Network.playToServer(ScreenFitModeC2SPacket.TYPE, ScreenFitModeC2SPacket.STREAM_CODEC, HandlerThread.MAIN,
+        Network.playToServer(SpeakerSettingC2SPacket.PAYLOAD, HandlerThread.MAIN,
+                NetworkHandler::handleSpeakerSettingPacket);
+        Network.playToServer(QueueOpC2SPacket.PAYLOAD, HandlerThread.MAIN, NetworkHandler::handleQueueOpPacket);
+        Network.playToServer(MediaBrowseRequestC2SPacket.PAYLOAD, HandlerThread.MAIN,
+                NetworkHandler::handleMediaBrowseRequest);
+        Network.playToServer(LibraryBrowseC2SPacket.PAYLOAD, HandlerThread.MAIN, NetworkHandler::handleLibraryBrowse);
+        Network.playToServer(ArtworkRequestC2SPacket.PAYLOAD, HandlerThread.MAIN,
+                (payload, context) -> context.queue(() -> {
+                    ServerPlayer player = context.player();
+                    if (player != null) ArtworkRelay.handle(player, payload);
+                }));
+        Network.playToServer(ScreenFitModeC2SPacket.PAYLOAD, HandlerThread.MAIN,
                 NetworkHandler::handleScreenFitModePacket);
-        Network.playToServer(SubtitleChoiceC2SPacket.TYPE, SubtitleChoiceC2SPacket.STREAM_CODEC, HandlerThread.MAIN,
+        Network.playToServer(SubtitleChoiceC2SPacket.PAYLOAD, HandlerThread.MAIN,
                 NetworkHandler::handleSubtitleChoicePacket);
-        Network.playToServer(VideoWatchC2SPacket.TYPE, VideoWatchC2SPacket.STREAM_CODEC, HandlerThread.MAIN,
-                NetworkHandler::handleVideoWatchPacket);
-        Network.playToServer(DisplayUnlinkC2SPacket.TYPE, DisplayUnlinkC2SPacket.STREAM_CODEC, HandlerThread.MAIN,
+        Network.playToServer(SubtitleLanguageC2SPacket.PAYLOAD, HandlerThread.MAIN,
+                NetworkHandler::handleSubtitleLanguagePacket);
+        Network.playToServer(VideoWatchC2SPacket.PAYLOAD, HandlerThread.MAIN, NetworkHandler::handleVideoWatchPacket);
+        Network.playToServer(VideoReceivedC2SPacket.PAYLOAD, HandlerThread.NETWORK, (payload, context) -> {
+            ServerPlayer player = context.player();
+            if (player != null) PlayerConnections.echoed(player, payload.marker());
+        });
+        Network.playToServer(VideoCapabilitiesC2SPacket.PAYLOAD, HandlerThread.MAIN,
+                (payload, context) -> context.queue(() -> {
+                    ServerPlayer player = context.player();
+                    if (player != null) ViewerCapabilities.report(player, payload.capabilities());
+                }));
+        Network.playToServer(VideoFailureC2SPacket.PAYLOAD, HandlerThread.MAIN,
+                NetworkHandler::handleVideoFailurePacket);
+        Network.playToServer(VideoServerStatsRequestC2SPacket.PAYLOAD, HandlerThread.MAIN,
+                (payload, context) -> context.queue(() -> {
+                    ServerPlayer player = context.player();
+                    if (player != null) VideoStatsViewers.handleRequest(player, payload);
+                }));
+        Network.playToServer(DisplayUnlinkC2SPacket.PAYLOAD, HandlerThread.MAIN,
                 NetworkHandler::handleDisplayUnlinkPacket);
+        Network.playToServer(TuningC2SPacket.PAYLOAD, HandlerThread.MAIN,
+                (payload, context) -> context.queue(() -> {
+                    ServerPlayer player = context.player();
+                    if (player != null) ServerTuning.request(player, payload);
+                }));
     }
 
     @Nullable
-    private static SpeakerBlockEntity editableSpeaker(ServerPlayer player, BlockPos pos) {
-        if (!IAudioReceiver.withinControlRange(player, pos)) return null;
+    private static SpeakerEndpoint reachableSpeaker(ServerPlayer player, BlockPos pos) {
+        SpeakerEndpoint speaker = SpeakerEndpoint.at(Players.level(player), pos);
+        return speaker != null && ControlRange.allowsMember(player, pos, speaker.playsFor()) ? speaker : null;
+    }
+
+    @Nullable
+    private static ScreenBlockEntity reachableScreen(ServerPlayer player, BlockPos pos) {
+        return WorldAccess.blockEntityIfLoaded(Players.level(player), pos) instanceof ScreenBlockEntity screen
+                && ControlRange.allowsMember(player, pos, screen.getReceiverPos()) ? screen : null;
+    }
+
+    @Nullable
+    private static SpeakerEndpoint editableSpeaker(ServerPlayer player, BlockPos pos) {
         ServerLevel level = Players.level(player);
-        if (!(WorldAccess.blockEntityIfLoaded(level, pos)
-                instanceof SpeakerBlockEntity speaker)) {
-            return null;
-        }
-        if (!AbstractSpeakerBlock.canEdit(level, player, speaker)) {
-            PlayerMessage.actionBar(player,
-                    Component.literal("Receiver is locked!"));
+        SpeakerEndpoint speaker = reachableSpeaker(player, pos);
+        if (speaker == null) return null;
+        if (LinkLock.refuse(player, AbstractSpeakerBlock.editRefusal(level, player, speaker))) {
             return null;
         }
         return speaker;
     }
 
-    private static void handleSpeakerGrillePacket(SpeakerGrilleC2SPacket packet, ServerPayloadContext context) {
+    private static void handleSpeakerSettingPacket(SpeakerSettingC2SPacket packet, ServerPayloadContext context) {
         context.queue(() -> {
             ServerPlayer player = context.player();
             if (player == null) return;
-            if (editableSpeaker(player, packet.pos) == null) return;
-            ServerLevel level = Players.level(player);
-            BlockState state = level.getBlockState(packet.pos);
-            if (state.getBlock() instanceof AbstractSpeakerBlock) {
-                level.setBlock(packet.pos, state.setValue(
-                        AbstractSpeakerBlock.GRILLE, packet.grille), 3);
+            // Each setting of each speaker is taken four times a second, the newest waiting for its turn, before any
+            // lookup or reply: a client sending it in a loop costs a few of each a second.
+            long sub = packet.pos.asLong() * 16 + packet.setting.ordinal();
+            if (!PacketThrottle.acquireOrHoldLatest(PacketThrottle.Kind.SPEAKER_SETTING, player.getUUID(), sub,
+                    System.nanoTime() / 1_000_000L, () -> handleSpeakerSettingPacket(packet, context))) {
+                return;
             }
-        });
-    }
-
-    private static void handleSpeakerRangePacket(SpeakerRangeC2SPacket packet, ServerPayloadContext context) {
-        context.queue(() -> {
-            ServerPlayer player = context.player();
-            if (player == null) return;
-            SpeakerBlockEntity speaker = editableSpeaker(player, packet.pos);
+            SpeakerEndpoint speaker = editableSpeaker(player, packet.pos);
             if (speaker == null) return;
-            speaker.setRange(packet.range);
-            Players.level(player).sendBlockUpdated(packet.pos, speaker.getBlockState(), speaker.getBlockState(), 3);
-        });
-    }
-
-    private static void handleSpeakerAimPacket(SpeakerAimC2SPacket packet, ServerPayloadContext context) {
-        context.queue(() -> {
-            ServerPlayer player = context.player();
-            if (player == null) return;
-            SpeakerBlockEntity speaker = editableSpeaker(player, packet.pos);
-            if (speaker == null) return;
-            speaker.setPitch(packet.pitch);
-            speaker.setYawOffset(packet.yaw);
-            Players.level(player).sendBlockUpdated(packet.pos, speaker.getBlockState(), speaker.getBlockState(), 3);
+            ServerLevel level = Players.level(player);
+            switch (packet.setting) {
+                case GRILLE -> {
+                    speaker.setGrille(packet.a != 0f);
+                    return;
+                }
+                case AIM -> {
+                    speaker.setPitch(packet.a);
+                    speaker.setYawOffset(packet.b);
+                }
+                case CHANNEL -> {
+                    ChannelMode[] all = ChannelMode.values();
+                    int index = packet.intValue();
+                    // A channel the kind doesn't offer is refused; boundedMode is for saved data, not a client's ask.
+                    if (index < 0 || index >= all.length
+                            || SpeakerSettings.boundedMode(all[index], speaker.kind()) != all[index]) {
+                        return;
+                    }
+                    speaker.setChannelMode(all[index]);
+                }
+                case DELAY -> speaker.setDelayMs(packet.intValue());
+                case VOLUME -> speaker.setVolumePercent(packet.intValue());
+                case MOUNT -> {
+                    SpeakerMount[] all = SpeakerMount.values();
+                    int index = packet.intValue();
+                    BlockState state = level.getBlockState(packet.pos);
+                    if (index < 0 || index >= all.length
+                            || !(state.getBlock() instanceof AbstractSpeakerBlock block)
+                            || !block.changeMount(level, packet.pos, state, all[index])) {
+                        return;
+                    }
+                }
+                case MIRROR -> {
+                    if (!speaker.kind().supportsMirror()) return;
+                    speaker.setMirrored(packet.a != 0f);
+                }
+            }
+            SpeakerUpdates.request(level, packet.pos);
         });
     }
 
     private static void handleSpeakerControlPacket(SpeakerControlC2SPacket packet, ServerPayloadContext context) {
         context.queue(() -> {
             ServerPlayer player = context.player();
-            if (player != null) {
-                if (packet.action == SpeakerControlC2SPacket.Action.SHARE_STOP
-                        || IAudioReceiver.withinControlRange(player, packet.pos)) {
-                    AudioManager.get().handleControl(packet.pos, packet.action, packet.stringData, packet.intData,
-                            packet.longData, player);
-                }
+            if (player == null) return;
+            long now = System.nanoTime();
+            // A page or remote asking for its view is told it is out of reach rather than ignored, so the ask and its
+            // end pass the rule's gate, under a budget of their own so a busy hand never costs a page its view.
+            if (packet.action == SpeakerControlC2SPacket.Action.REQUEST_SYNC
+                    || packet.action == SpeakerControlC2SPacket.Action.CLOSE_SYNC) {
+                if (ClientBudget.VIEWS.take(player.getUUID(), now)) view(player, packet);
+                return;
             }
+            boolean taken = packet.action == SpeakerControlC2SPacket.Action.SEEK
+                    ? PacketThrottle.takeOrHoldLatest(ClientBudget.CONTROLS, player.getUUID(), now,
+                            () -> handleSpeakerControlPacket(packet, context))
+                    : ClientBudget.CONTROLS.take(player.getUUID(), now);
+            if (!taken) return;
+            if (!IAudioReceiver.withinControlRange(player, packet.pos)) return;
+            AudioManager.get().handleControl(packet.pos, packet.action, packet.stringData, packet.intData,
+                    packet.longData, player);
         });
     }
 
-    private static void handleSpeakerDelayPacket(SpeakerDelayC2SPacket packet, ServerPayloadContext context) {
-        context.queue(() -> {
-            ServerPlayer player = context.player();
-            if (player == null) return;
-            SpeakerBlockEntity speaker = editableSpeaker(player, packet.pos);
-            if (speaker == null) return;
-            speaker.setDelayMs(packet.delayMs);
-            Players.level(player).sendBlockUpdated(packet.pos, speaker.getBlockState(), speaker.getBlockState(), 3);
-        });
-    }
-
-    private static void handleSpeakerVolumePacket(SpeakerVolumeC2SPacket packet,
-                                                  ServerPayloadContext context) {
-        context.queue(() -> {
-            ServerPlayer player = context.player();
-            if (player == null) return;
-            SpeakerBlockEntity speaker = editableSpeaker(player, packet.pos);
-            if (speaker == null) return;
-            speaker.setVolumePercent(packet.volumePercent);
-            Players.level(player).sendBlockUpdated(packet.pos, speaker.getBlockState(), speaker.getBlockState(), 3);
-        });
+    // The scope rides in intData and the asking page's dimension in stringData.
+    private static void view(ServerPlayer player, SpeakerControlC2SPacket packet) {
+        if (packet.action == SpeakerControlC2SPacket.Action.CLOSE_SYNC) {
+            ReceiverViews.closed(player, packet.pos, packet.intData, packet.stringData);
+        } else if (ReceiverViews.opened(player, packet.pos, packet.intData, packet.stringData)) {
+            AudioManager.get().wake(packet.pos, Players.level(player));
+        }
     }
 
     private static void handleMediaBrowseRequest(MediaBrowseRequestC2SPacket packet, ServerPayloadContext context) {
@@ -242,42 +239,66 @@ public class NetworkHandler {
             ServerPlayer player = context.player();
             if (player == null) return;
             if (!IAudioReceiver.withinControlRange(player, packet.pos)) return;
-            if (!SoundstageConfig.enableMediaFolder()) return;
             ServerLevel level = Players.level(player);
-            BlockEntity be = WorldAccess.blockEntityIfLoaded(level, packet.pos);
-            if (!(be instanceof IAudioReceiver receiver)) return;
-            if (!receiver.mayControl(player)) {
-                PlayerMessage.actionBar(player,
-                        Component.literal("Receiver is locked!"));
-                return;
-            }
+            IAudioReceiver receiver = ReceiverDirectory.receiver(level, packet.pos);
+            if (receiver == null) return;
+            if (!ReceiverActions.allow(level, packet.pos, receiver, player, Action.ADD)) return;
             MediaBrowseRequests.handle(level, player, packet.pos);
         });
+    }
+
+    private static void handleLibraryBrowse(LibraryBrowseC2SPacket packet, ServerPayloadContext context) {
+        context.queue(() -> {
+            ServerPlayer player = context.player();
+            if (player == null) return;
+            if (packet.library.isEmpty()) {
+                LibraryBrowseRequests.cancel(player.getUUID());
+                return;
+            }
+            if (!IAudioReceiver.withinControlRange(player, packet.pos)) return;
+            ServerLevel level = Players.level(player);
+            IAudioReceiver receiver = ReceiverDirectory.receiver(level, packet.pos);
+            if (receiver == null) return;
+            if (!ReceiverActions.allow(level, packet.pos, receiver, player, Action.ADD)) return;
+            if (!ClientBudget.LIBRARY_PAGES.take(player.getUUID(), System.nanoTime())) {
+                Network.sendToPlayer(player, new LibraryPageS2CPacket(packet.pos, packet.request, true, "", 0,
+                        packet.offset, List.of(), LibraryPageS2CPacket.STATUS_OK,
+                        "gui.soundstage.browse.too_many"));
+                return;
+            }
+            LibraryBrowseRequests.handle(level, player, packet);
+        });
+    }
+
+    public static void forgetPlayer(UUID player) {
+        ViewerCapabilities.forget(player);
+        VideoRelay.forgetPlayer(player);
+        SubtitleLanguages.forget(player);
+        ServerSettingsRows.forget(player);
     }
 
     private static void handleScreenFitModePacket(ScreenFitModeC2SPacket packet, ServerPayloadContext context) {
         context.queue(() -> {
             ServerPlayer player = context.player();
             if (player == null) return;
-            if (!IAudioReceiver.withinControlRange(player, packet.pos)) return;
-
-            ServerLevel level = Players.level(player);
-            if (!(WorldAccess.blockEntityIfLoaded(level, packet.pos)
-                    instanceof ScreenBlockEntity screen)) {
+            if (!PacketThrottle.acquireOrHoldLatest(PacketThrottle.Kind.FIT_MODE, player.getUUID(),
+                    System.nanoTime() / 1_000_000L, () -> handleScreenFitModePacket(packet, context))) {
                 return;
             }
+
+            ServerLevel level = Players.level(player);
+            ScreenBlockEntity screen = reachableScreen(player, packet.pos);
+            if (screen == null) return;
             ScreenBlockEntity.FitMode[] modes =
                     ScreenBlockEntity.FitMode.values();
             if (packet.fitMode < 0 || packet.fitMode >= modes.length) return;
             ScreenBlockEntity.FitMode mode = modes[packet.fitMode];
 
             BlockPos receiverPos = screen.getReceiverPos();
-            if (receiverPos != null
-                    && WorldAccess.blockEntityIfLoaded(level, receiverPos)
-                            instanceof IAudioReceiver receiver
-                    && !receiver.mayControl(player)) {
-                PlayerMessage.actionBar(player,
-                        Component.literal("This display's receiver is locked!"));
+            PlayerText refused = LinkLock.memberRefusal(level, packet.pos, receiverPos, screen.receiverLock(), player);
+            if (refused != null) {
+                ReceiverNotices.toPlayer(level, receiverPos != null ? receiverPos : packet.pos, player, refused,
+                        Severity.REFUSED);
                 return;
             }
 
@@ -295,41 +316,62 @@ public class NetworkHandler {
         });
     }
 
+    // A player's own subtitles: no lock, since nobody else sees the choice; the relay takes it only from a viewer.
     private static void handleSubtitleChoicePacket(SubtitleChoiceC2SPacket packet, ServerPayloadContext context) {
         context.queue(() -> {
             ServerPlayer player = context.player();
             if (player == null) return;
             if (!IAudioReceiver.withinControlRange(player, packet.pos())) return;
-            if (!SubtitleChoiceThrottle.tryAcquire(player.getUUID(), System.currentTimeMillis())) return;
+            if (!PacketThrottle.acquireOrHoldLatest(PacketThrottle.Kind.SUBTITLE_CHOICE, player.getUUID(),
+                    System.nanoTime() / 1_000_000L, () -> handleSubtitleChoicePacket(packet, context))) {
+                return;
+            }
             ServerLevel level = Players.level(player);
             Object at = WorldAccess.blockEntityIfLoaded(level, packet.pos());
             BlockPos receiverPos = at instanceof ScreenBlockEntity screen
                     ? screen.getReceiverPos()
                     : at instanceof IAudioReceiver ? packet.pos() : null;
             if (receiverPos == null) return;
-            if (!(WorldAccess.blockEntityIfLoaded(level, receiverPos)
-                    instanceof IAudioReceiver receiver)) {
-                return;
-            }
-            if (!receiver.mayControl(player)) {
-                PlayerMessage.actionBar(player,
-                        Component.literal("This display's receiver is locked!"));
-                return;
-            }
-            TrackScheduler scheduler =
-                    AudioManagerState.scheduler(receiverPos, level);
+            if (!(WorldAccess.blockEntityIfLoaded(level, receiverPos) instanceof IAudioReceiver)) return;
+            TrackScheduler scheduler = AudioManagerState.scheduler(receiverPos, level);
             VideoRelay relay = scheduler == null ? null : scheduler.videoRelay();
-            if (relay == null || !relay.chooseSubtitles(packet.choice())) {
-                PlayerMessage.actionBar(player,
-                        Component.literal("Nothing playing has subtitles to choose."));
+            if (relay == null || !relay.chooseSubtitles(player, packet.choice())) {
+                ReceiverNotices.toPlayer(level, receiverPos, player,
+                        PlayerText.of("chat.soundstage.subtitles.missing"), Severity.REFUSED);
             }
+        });
+    }
+
+    private static void handleSubtitleLanguagePacket(SubtitleLanguageC2SPacket packet, ServerPayloadContext context) {
+        context.queue(() -> {
+            ServerPlayer player = context.player();
+            if (player == null) return;
+            if (!PacketThrottle.acquireOrHoldLatest(PacketThrottle.Kind.SUBTITLE_LANGUAGE, player.getUUID(),
+                    System.nanoTime() / 1_000_000L, () -> handleSubtitleLanguagePacket(packet, context))) {
+                return;
+            }
+            SubtitleLanguages.tell(player.getUUID(), packet.language());
+        });
+    }
+
+    // Counted only from a watcher of the run being sent, which the relay keeps by the audience rule: within range of
+    // one of the receiver's screens or speakers, however far the receiver itself is.
+    private static void handleVideoFailurePacket(VideoFailureC2SPacket packet, ServerPayloadContext context) {
+        context.queue(() -> {
+            ServerPlayer player = context.player();
+            if (player == null || !ClientBudget.DECODE_FAILURES.take(player.getUUID(), System.nanoTime())) return;
+            ServerLevel level = Players.level(player);
+            if (!(WorldAccess.blockEntityIfLoaded(level, packet.receiverPos()) instanceof ReceiverBlockEntity)) return;
+            TrackScheduler scheduler = AudioManagerState.scheduler(packet.receiverPos(), level);
+            VideoRelay relay = scheduler == null ? null : scheduler.videoRelay();
+            if (relay != null) relay.viewerFailed(player, packet.generation(), packet.reason());
         });
     }
 
     private static void handleVideoWatchPacket(VideoWatchC2SPacket packet, ServerPayloadContext context) {
         context.queue(() -> {
             ServerPlayer player = context.player();
-            if (player == null) return;
+            if (player == null || !ClientBudget.WATCHING.take(player.getUUID(), System.nanoTime())) return;
             ServerLevel level = Players.level(player);
             if (!(WorldAccess.blockEntityIfLoaded(level, packet.receiverPos())
                     instanceof ReceiverBlockEntity)) {
@@ -338,105 +380,76 @@ public class NetworkHandler {
             TrackScheduler scheduler =
                     AudioManagerState.scheduler(packet.receiverPos(), level);
             VideoRelay relay = scheduler == null ? null : scheduler.videoRelay();
-            if (relay != null) relay.watch(player, packet.watching());
+            if (relay != null) relay.watch(player, packet.state());
         });
     }
 
     private static void handleDisplayUnlinkPacket(DisplayUnlinkC2SPacket packet, ServerPayloadContext context) {
         context.queue(() -> {
             ServerPlayer player = context.player();
-            if (player == null) return;
-            if (!IAudioReceiver.withinControlRange(player, packet.pos)) return;
-            ServerLevel level = Players.level(player);
-            if (!(WorldAccess.blockEntityIfLoaded(level, packet.pos)
-                    instanceof ScreenBlockEntity screen)) {
-                return;
-            }
-            SpeakerLinkItem.unlinkDisplay(level, player, packet.pos, screen);
+            if (player == null || !ClientBudget.CONTROLS.take(player.getUUID(), System.nanoTime())) return;
+            ScreenBlockEntity screen = reachableScreen(player, packet.pos);
+            if (screen == null) return;
+            SpeakerLinkItem.unlinkDisplay(Players.level(player), player, packet.pos, screen);
         });
     }
 
     private static void handleQueueOpPacket(QueueOpC2SPacket packet, ServerPayloadContext context) {
         context.queue(() -> {
             ServerPlayer player = context.player();
-            if (player == null) return;
+            if (player == null || !ClientBudget.CONTROLS.take(player.getUUID(), System.nanoTime())) return;
             if (!IAudioReceiver.withinControlRange(player, packet.pos)) return;
 
             ServerLevel level = Players.level(player);
-            BlockEntity be = WorldAccess.blockEntityIfLoaded(level, packet.pos);
-            if (!(be instanceof IAudioReceiver receiver)) return;
-            if (!receiver.mayControl(player)) {
-                player.sendSystemMessage(Component.literal("This receiver is locked by the owner."));
-                return;
-            }
-            AudioManager.noteController(receiver, player);
+            IAudioReceiver receiver = ReceiverDirectory.receiver(level, packet.pos);
+            if (receiver == null) return;
+            if (!ReceiverActions.allow(level, packet.pos, receiver, player, Action.CONTROL)) return;
 
-            TrackScheduler scheduler = AudioManager.get().getScheduler(packet.pos, level);
-            if (scheduler == null) return;
-
-            switch (packet.action) {
-                case MOVE -> scheduler.moveEntry(packet.entryId, packet.targetIndex);
-                case REMOVE -> scheduler.removeEntry(packet.entryId);
-                case CLEAR -> scheduler.clearQueue();
-                case PLAY_NOW -> {
-                    if (AudioManager.get().mayStartPlaying(scheduler, player)) scheduler.playNow(packet.entryId);
-                }
-            }
+            AudioManager.get().handleQueueOp(packet.pos, packet.action, packet.entryId, packet.targetIndex, player);
         });
     }
 
-    private static void handleSpeakerRoutingPacket(SpeakerRoutingC2SPacket packet, ServerPayloadContext context) {
-        context.queue(() -> {
-            ServerPlayer player = context.player();
-            if (player != null) {
-                if (IAudioReceiver.withinControlRange(player, packet.receiverPos)) {
-                    BlockEntity be = Players.level(player).getBlockEntity(packet.receiverPos);
-                    if (be instanceof ReceiverBlockEntity receiver) {
-                        if (!receiver.mayControl(player)) {
-                            player.sendSystemMessage(Component.literal("This receiver is locked by the owner."));
-                            return;
-                        }
-
-                        if (!receiver.getSpeakers().contains(packet.speakerPos)) {
-                            return;
-                        }
-                        BlockEntity speakerBe = WorldAccess
-                                .blockEntityIfLoaded(Players.level(player), packet.speakerPos);
-                        if (speakerBe instanceof SpeakerBlockEntity speaker) {
-                            try {
-                                ChannelMode newMode = ChannelMode.valueOf(packet.channelMode);
-                                Block block = speakerBe.getBlockState().getBlock();
-                                boolean isValid = block instanceof AbstractSpeakerBlock asb
-                                        && Arrays.asList(asb.getValidModes()).contains(newMode);
-
-                                if (isValid) {
-                                    speaker.setChannelMode(newMode);
-                                    Players.level(player).sendBlockUpdated(packet.speakerPos, speaker.getBlockState(),
-                                            speaker.getBlockState(), 3);
-                                }
-                            } catch (Exception ignored) {}
-                        }
-                    }
-                }
-            }
-        });
-    }
-
-    public static void sendToTracking(ServerLevel level, BlockPos pos, List<BlockPos> targets, AudioPacket packet) {
-        List<BlockPos> emitters = new ArrayList<>();
-        emitters.add(pos);
-        if (targets != null) {
-            emitters.addAll(targets);
-        }
-
-        for (ServerPlayer player : SpeakerAudience.collect(level, emitters)) {
+    // Each listener holds the speakers' settings before the sound that needs them.
+    public static Set<ServerPlayer> sendToTracking(ServerLevel level, BlockPos pos,
+                                                  ReceiverAudience<ServerPlayer> audience, MemberTable.Snapshot members,
+                                                  int volume, AudioPacket packet, SpeakerSettingsTold settings) {
+        Set<ServerPlayer> recipients = hearers(level, pos, audience, members, volume, settings);
+        for (ServerPlayer player : recipients) {
             Network.sendToPlayer(player, packet);
         }
+        return recipients;
     }
 
-    public static void sendMetadataToTracking(ServerLevel level, BlockPos pos, SpeakerMetadataS2CPacket packet) {
-        for (ServerPlayer player : MetadataViewers.of(level, pos)) {
-            Network.sendToPlayer(player, packet);
-        }
+    // The players a receiver's sound reaches, each told its speakers' settings before anything else of the receiver's
+    // reaches them.
+    public static Set<ServerPlayer> hearers(ServerLevel level, BlockPos pos, ReceiverAudience<ServerPlayer> audience,
+                                            MemberTable.Snapshot members, int volume, SpeakerSettingsTold settings) {
+        Set<ServerPlayer> recipients = unmuted(level, pos, audience.hearers());
+        settings.tell(pos, members, volume, audience.liftSteps(), ReceiverAudiences.limit(), recipients);
+        return recipients;
+    }
+
+    // The one rule for who hears a receiver: its audience, but those an add-on mutes for it, who are left out of its
+    // pictures by the same rule.
+    public static Set<ServerPlayer> audience(ServerLevel level, BlockPos pos) {
+        return unmuted(level, pos, ReceiverAudiences.hearers(level, pos));
+    }
+
+    // Who is sent a receiver's pictures: those who hear it and those near one of its screens.
+    public static Set<ServerPlayer> watchers(ServerLevel level, BlockPos pos) {
+        ReceiverAudience<ServerPlayer> audience = ReceiverAudiences.of(level, pos);
+        if (audience == null) return new LinkedHashSet<>();
+        Set<ServerPlayer> near = new LinkedHashSet<>(audience.viewers());
+        near.addAll(audience.hearers());
+        ReceiverHooks.dropMuted(() -> ReceiverDirectory.key(level, pos), near, ServerPlayer::getUUID);
+        return near;
+    }
+
+    // The audience's own set when no add-on mutes anyone, so a frame copies nothing; no caller changes it.
+    private static Set<ServerPlayer> unmuted(ServerLevel level, BlockPos pos, Set<ServerPlayer> heard) {
+        if (heard.isEmpty() || !ReceiverHooks.hasMutes()) return heard;
+        Set<ServerPlayer> recipients = new LinkedHashSet<>(heard);
+        ReceiverHooks.dropMuted(() -> ReceiverDirectory.key(level, pos), recipients, ServerPlayer::getUUID);
+        return recipients;
     }
 }

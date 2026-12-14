@@ -37,29 +37,61 @@ group = prop("mod_group_id")
 
 armalib {
     modId(soundstageModId)
-    fabricApi("fabric-api-base", "fabric-sound-api-v1")
+    fabricApi("fabric-api-base", "fabric-sound-api-v1", "fabric-events-interaction-v0")
     forgeMixins("soundstage-common.mixins.json")
 }
 
-if (armalib.target.neoForge == null && armalib.target.minecraft.startsWith("26.")) {
+if (isFabric && !armalib.target.obfuscated) {
     dependencies { "compileOnly"("net.fabricmc.fabric-api:fabric-api:${armalib.target.fabricApi}") }
 }
 
-sourceSets.named("main") {
-    resources {
-        srcDir(rootProject.file("src/generated/resources"))
-        exclude("src/generated/**/.cache")
-    }
-}
-
 val rig: SourceSet = sourceSets.getByName("rig")
+rig.java.srcDir(rootProject.file("src/rig/measure/java"))
 sourceSets.named("test") {
-    java.setSrcDirs(listOf(rootProject.file("src/test/java")))
+    java.srcDir(rootProject.file("src/rig/measure/java"))
     resources.setSrcDirs(listOf(rootProject.file("src/test/resources")))
 }
 
 armalibRig {
     framework("dev.armadeus:armalib-rig-${project.name}:$armalibVersion")
+}
+
+val visualizersJar = optProp("visualizersJar")
+val shareJar = optProp("shareJars")?.let { directory ->
+    file(directory).listFiles()?.firstOrNull {
+        it.name.startsWith("soundstage-share-${project.name}-") && it.name.endsWith(".jar")
+                && !it.name.endsWith("-sources.jar")
+    }
+}
+val rigMixinConfigs = mutableListOf("soundstage-rig.mixins.json")
+if (visualizersJar != null) {
+    dependencies {
+        "runtimeOnly"(files(visualizersJar))
+    }
+}
+if (shareJar != null) {
+    rigMixinConfigs += "soundstage-rig-share.mixins.json"
+    rig.java.srcDir(rootProject.file("src/rig/share/java"))
+    dependencies {
+        "rigCompileOnly"(files(shareJar))
+        "runtimeOnly"(files(shareJar))
+    }
+}
+optProp("addonJars")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.forEach { jar ->
+    dependencies {
+        "runtimeOnly"(files(jar))
+    }
+}
+// In-game checks written against 26.3 alone; the others are in the version-processed sources.
+if (project.name == "26.3-neoforge") {
+    rigMixinConfigs += "soundstage-rig-armaweave.mixins.json"
+    rig.resources.srcDir(rootProject.file("src/rig/armaweave/resources"))
+    rig.java.srcDir(rootProject.file("src/rig/armaweave/java"))
+}
+if (rigMixinConfigs.size > 1) {
+    armalibRig {
+        mixinConfigs.set(rigMixinConfigs)
+    }
 }
 
 tasks.named("build") { dependsOn(tasks.named("rigClasses")) }
@@ -68,6 +100,7 @@ repositories {
     maven("https://maven.parchmentmc.org") {
         content { includeGroupByRegex("org\\.parchmentmc.*") }
     }
+    providers.gradleProperty("armalib.repo").orNull?.let { maven(uri(it)) { content { includeGroup("dev.armadeus") } } }
     if (providers.gradleProperty("armalib.local").isPresent) {
         mavenLocal { content { includeGroup("dev.armadeus") } }
     }
@@ -75,20 +108,26 @@ repositories {
         content { includeGroup("dev.armadeus") }
     }
     maven("https://repo.armadeus.dev/releases") {
-        content { includeGroup("dev.nachtraben.resonance") }
-    }
-    maven("https://maven.isxander.dev/releases") {
-        content { includeGroup("dev.isxander") }
+        content {
+            includeGroup("dev.armadeus")
+            includeGroup("dev.nachtraben.resonance")
+        }
     }
 }
 
 tasks.withType<JavaCompile>().configureEach { options.compilerArgs.addAll(listOf("-Xmaxerrs", "5000")) }
 
 evaluationDependsOn(":core")
+evaluationDependsOn(":engine")
+evaluationDependsOn(":api")
 val coreMain: SourceSet = project(":core").extensions.getByType<JavaPluginExtension>().sourceSets.getByName("main")
+val engineMain: SourceSet = project(":engine").extensions.getByType<JavaPluginExtension>().sourceSets.getByName("main")
+val apiMain: SourceSet = project(":api").extensions.getByType<JavaPluginExtension>().sourceSets.getByName("main")
 
 dependencies {
     implementation(project(":core"))
+    implementation(project(":engine"))
+    implementation(project(":api"))
 
     compileOnly(libs.lombok)
     annotationProcessor(libs.lombok)
@@ -96,8 +135,10 @@ dependencies {
     compileOnly("dev.nachtraben.resonance:resonance-api:1.0.0")
 
     testImplementation("dev.armadeus:armalib-lavaplayer:$armalibVersion")
+    testImplementation("dev.armadeus:armalib-core:$armalibVersion")
 
     testImplementation(libs.slf4j.api)
+    testImplementation(testFixtures(project(":core")))
     testRuntimeOnly(libs.commons.io)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
@@ -118,14 +159,15 @@ if (isForge) dependencies {
 
 armalibBundle {
     nest("dev.armadeus:armalib-lavaplayer-youtube:$armalibVersion")
-    nest("org.jcodec:jcodec:${libs.versions.jcodec.get()}")
-    nest("org.tukaani:xz:${libs.versions.xz.get()}")
     nestMod("dev.armadeus:armalib-config-${project.name}:$armalibVersion")
+    nestMod("dev.armadeus:armalib-media-${project.name}:$armalibVersion")
     nestMod("dev.armadeus:armalib-audio-${project.name}:$armalibVersion")
 }
 
 tasks.jar {
     from(coreMain.output)
+    from(engineMain.output)
+    from(apiMain.output)
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
@@ -145,7 +187,6 @@ val writeTargetVersions = tasks.register("writeTargetVersions") {
 tasks.named("assemble") { dependsOn(writeTargetVersions) }
 
 val publishVersion = project.version.toString()
-val publishJar = layout.buildDirectory.file("libs/soundstage-${project.name}-$publishVersion.jar")
 val publishLoader = when {
     isNeoForge -> "neoforge"
     isForge -> "forge"
@@ -195,7 +236,7 @@ val publishMinecraftVersions: Provider<List<String>> = run {
 }
 
 publishMods {
-    file.set(publishJar)
+    file.set(armalib.releaseJar)
     version.set("$publishVersion+${project.name}")
     displayName.set("Soundstage $publishVersion for ${armalib.target.minecraft} $publishLoaderName")
     changelog.set(publishChangelog)
@@ -211,7 +252,7 @@ publishMods {
         projectId.set("BMMPW6ZA")
         minecraftVersions.addAll(publishMinecraftVersions)
         environment.set(CLIENT_AND_SERVER)
-        projectDescription.set(providers.fileContents(rootProject.layout.projectDirectory.file("docs/LISTING.md")).asText
+        projectDescription.set(providers.fileContents(rootProject.layout.projectDirectory.file("README.md")).asText
             .map { it.substringAfter("\n").trimStart() })
         if (isFabric) requires { slug.set("fabric-api") }
     }
@@ -219,11 +260,7 @@ publishMods {
         accessToken.set(providers.environmentVariable("CURSEFORGE_TOKEN").orElse(providers.gradleProperty("curseforge.token")))
         projectId.set("1727017")
         minecraftVersions.addAll(publishMinecraftVersions)
-        javaVersions.add(when {
-            is1201 -> JavaVersion.VERSION_17
-            armalib.target.minecraft.startsWith("26.") -> JavaVersion.VERSION_25
-            else -> JavaVersion.VERSION_21
-        })
+        javaVersions.add(JavaVersion.toVersion(armalib.target.java))
         client.set(true)
         server.set(true)
         if (isFabric) requires("fabric-api")
@@ -242,27 +279,24 @@ tasks.matching { it.name in setOf("publishMods", "publishModrinth", "publishCurs
 armalibJarCheck {
     requiredFiles.put("META-INF/LICENSE", rootProject.file("LICENSE"))
     requiredFiles.put("META-INF/NOTICE", rootProject.file("NOTICE"))
+    loaderIsolationRoot.set(rootProject.layout.projectDirectory.dir("src/main/java/com/nachtraben/soundstage"))
+    loaderIsolationAllowed.add("platforms")
+    // Its second run strips the media module's natives from the jars, and its decoder process must then fail to start.
+    probe("com.nachtraben.soundstage.probe.ReleaseJarProbe", strip = "armaweave/media/natives/", failure = "FAIL video-")
 }
 
 if (isNeoForge || isForge) extensions.configure<ModDevExtension> {
-    if (!armalib.target.minecraft.startsWith("26.") && !is1201) parchment {
+    // Parchment's names are published for one Minecraft version; another node keeps the official ones.
+    if (armalib.target.parchment && armalib.target.minecraft == prop("parchment_minecraft_version")) parchment {
         minecraftVersion = prop("parchment_minecraft_version")
         mappingsVersion = prop("parchment_mappings_version")
     }
 
     mods.getByName(soundstageModId).sourceSet(coreMain)
+    mods.getByName(soundstageModId).sourceSet(engineMain)
+    mods.getByName(soundstageModId).sourceSet(apiMain)
 
     addModdingDependenciesTo(sourceSets.getByName("test"))
-
-    runs.register("data") {
-        data()
-        programArguments.addAll(
-            "--mod", soundstageModId,
-            "--all",
-            "--output", rootProject.file("src/generated/resources/").absolutePath,
-            "--existing", rootProject.file("src/main/resources/").absolutePath
-        )
-    }
 
     runs.configureEach {
         systemProperty("forge.logging.markers", "REGISTRIES")
@@ -272,56 +306,34 @@ if (isNeoForge || isForge) extensions.configure<ModDevExtension> {
     }
 }
 
-val fabricAccessWidener: File = if (armalib.target.minecraft == "1.21.1")
-    rootProject.file("src/main/resources/soundstage.accesswidener")
-else rootProject.file("src/main/accesswideners/${armalib.target.minecraft}.accesswidener")
+// Before 1.21.11 Fabric opens RenderType.create with this widener; from 1.21.11 ArmaLib's render reaches it.
+val fabricAccessWidener: File? = if (stonecutter.eval(stonecutter.current.version, "<1.21.11"))
+    rootProject.file("src/main/resources/soundstage.accesswidener") else null
 if (isFabric) {
     extensions.configure<LoomGradleExtensionAPI> {
         mods.maybeCreate(soundstageModId).sourceSet(coreMain, project(":core"))
-        accessWidenerPath.set(fabricAccessWidener)
+        mods.maybeCreate(soundstageModId).sourceSet(engineMain, project(":engine"))
+        mods.maybeCreate(soundstageModId).sourceSet(apiMain, project(":api"))
+        if (fabricAccessWidener != null) accessWidenerPath.set(fabricAccessWidener)
     }
     tasks.named("test") { enabled = false }
+    tasks.named("compileTestJava") { enabled = false }
 }
 
 val irisDevMods: Map<String, Pair<String, String>> = mapOf(
-    "1.21.1-neoforge" to ("mc1.21.1-0.6.13-neoforge" to "1.8.12+1.21.1-neoforge"),
+    "1.21.1-neoforge" to ("mc1.21.1-0.8.13-neoforge" to "1.8.14-beta.1+1.21.1-neoforge"),
     "1.21.1-fabric" to ("mc1.21.1-0.6.13-fabric" to "1.8.8+1.21.1-fabric"),
-    "1.21.11-fabric" to ("mc1.21.11-0.8.7-fabric" to "1.10.7+1.21.11-fabric"),
-    "1.21.11-neoforge" to ("mc1.21.11-0.8.7-neoforge" to "1.10.7+1.21.11-neoforge"),
+    "1.21.11-fabric" to ("mc1.21.11-0.8.14-fabric" to "1.10.8+1.21.11-fabric"),
+    "1.21.11-neoforge" to ("mc1.21.11-0.8.14-neoforge" to "1.10.8+1.21.11-neoforge"),
     "26.1-fabric" to ("mc26.1.2-0.9.2-fabric" to "1.11.4+26.1-fabric"),
     "26.1-neoforge" to ("mc26.1.2-0.9.2-neoforge" to "1.11.4+26.1-neoforge"),
     "26.2-fabric" to ("mc26.2-0.9.2-fabric" to "1.11.4+26.2-fabric"),
     "26.2-neoforge" to ("mc26.2-0.9.2-neoforge" to "1.11.4+26.2-neoforge"),
-    "26.3-fabric" to ("mc26.3-0.9.2-fabric" to "1.11.6+26.3-fabric"),
-    "1.20.1-fabric" to ("mc1.20.1-0.5.12-beta.2-fabric" to "1.7.6+1.20.1"),
+    "26.3-fabric" to ("mc26.3-0.9.2-fabric" to "1.11.7+26.3-fabric"),
+    "26.3-neoforge" to ("mc26.3-0.9.3-beta.1-neoforge" to "1.11.7+26.3-neoforge"),
+    "1.20.1-fabric" to ("mc1.20.1-0.5.13-fabric" to "1.7.6+1.20.1"),
     "1.20.1-forge" to ("0.3.31+mc1.20.1" to "1.20.1-1.8.0"),
 )
-val sodiumCompileVersion = when (project.name) {
-    "1.20.1-forge" -> null
-    "26.3-neoforge" -> "mc26.3-0.9.2-neoforge"
-    else -> irisDevMods[project.name]?.first
-}
-if (sodiumCompileVersion != null) {
-    repositories {
-        maven("https://api.modrinth.com/maven") { content { includeGroup("maven.modrinth") } }
-    }
-    if (isNeoForge) {
-        val sodiumJar = configurations.create("sodiumCompileJar") { isTransitive = false }
-        dependencies { sodiumJar("maven.modrinth:sodium:$sodiumCompileVersion") }
-        val sodiumNested = tasks.register<Sync>("sodiumNestedJars") {
-            from(zipTree(sodiumJar.singleFile)) { include("META-INF/jarjar/*.jar") }
-            into(layout.buildDirectory.dir("sodium-compile"))
-            eachFile { path = name }
-            includeEmptyDirs = false
-        }
-        dependencies {
-            "compileOnly"(files(sodiumJar))
-            "compileOnly"(fileTree(layout.buildDirectory.dir("sodium-compile")) { include("*.jar"); builtBy(sodiumNested) })
-        }
-    } else {
-        dependencies { "modCompileOnly"("maven.modrinth:sodium:$sodiumCompileVersion") }
-    }
-}
 val irisDevMod = irisDevMods[project.name]
 if (providers.gradleProperty("withIris").isPresent && irisDevMod != null) {
     val (sodium, iris) = irisDevMod
@@ -330,11 +342,19 @@ if (providers.gradleProperty("withIris").isPresent && irisDevMod != null) {
     }
     val irisLibraries = listOf("org.anarres:jcpp:1.4.14",
             "io.github.douira:glsl-transformer:" + (if (armalib.target.minecraft == "1.21.1" || is1201) "2.0.1" else "3.0.0-pre3"),
-            "org.antlr:antlr4-runtime:4.13.1")
+            "org.antlr:antlr4-runtime:4.13.2")
     val rigClientDir = providers.gradleProperty("armalib.rigClientDir").orNull
     if (isNeoForge && armalib.target.minecraft != "1.21.1") {
         tasks.matching { it.name == "runRigClient" }.configureEach {
-            (this as JavaForkOptions).jvmArgs("-Dneoforge.disableGlValidation=true")
+            // 26.3 reads the second name; its validation fails Iris's shadow pass in a dev run.
+            (this as JavaForkOptions).jvmArgs("-Dneoforge.disableGlValidation=true",
+                    "-Dneoforge.disableBlaze3DValidation=true")
+        }
+    }
+    if (providers.gradleProperty("armaweavePhases").isPresent) {
+        tasks.matching { it.name == "runRigClient" }.configureEach {
+            // The engine's per-phase totals, for measuring what a page costs to draw.
+            (this as JavaForkOptions).jvmArgs("-Darmaweave.phases=true")
         }
     }
     if (isNeoForge && armalib.target.minecraft != "1.21.1" && rigClientDir != null) {
@@ -364,7 +384,24 @@ if (providers.gradleProperty("withIris").isPresent && irisDevMod != null) {
                 provider.setFrom(original.filter { f -> "oculus" !in f.name && "embeddium" !in f.name })
             }
         } else if (isNeoForge) {
-            "runtimeOnly"("maven.modrinth:sodium:$sodium")
+            if (armalib.target.minecraft == "1.21.1") {
+                // Sodium 0.8 on 1.21.1 is a wrapper jar nesting the mod; a dev run sees no Sodium classes in the
+                // wrapper's own layer, so merge the wrapper and the nested mod into one jar.
+                val sodiumWrapper = configurations.detachedConfiguration(
+                        dependencies.create("maven.modrinth:sodium:$sodium")).apply { isTransitive = false }
+                val wrapperFile = sodiumWrapper.singleFile
+                val innerJar = zipTree(wrapperFile).matching { include("META-INF/jarjar/net.caffeinemc.sodium-*.jar") }.singleFile
+                val mergeSodium = tasks.register<Zip>("mergeSodium") {
+                    from(zipTree(innerJar))
+                    from(zipTree(wrapperFile)) { exclude("META-INF/**", "LICENSE.md") }
+                    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+                    archiveFileName.set("sodium-merged.jar")
+                    destinationDirectory.set(layout.buildDirectory.dir("sodium-merged"))
+                }
+                "runtimeOnly"(files(mergeSodium))
+            } else {
+                "runtimeOnly"("maven.modrinth:sodium:$sodium")
+            }
             "runtimeOnly"("maven.modrinth:iris:$iris")
             if (armalib.target.minecraft != "1.21.1") irisLibraries.forEach { "runtimeOnly"(it) }
         } else {
@@ -375,9 +412,38 @@ if (providers.gradleProperty("withIris").isPresent && irisDevMod != null) {
     }
 }
 
+// Development runs only: Sound Physics beside the mod, `-PwithSoundPhysics=remastered` or `perfected`.
+val soundPhysicsDevMods: Map<String, Map<String, List<String>>> = mapOf(
+    "remastered" to mapOf(
+        "1.21.1-neoforge" to listOf("maven.modrinth:sound-physics-remastered:neoforge-1.21.1-1.5.2"),
+        "26.3-neoforge" to listOf("maven.modrinth:sound-physics-remastered:neoforge-1.5.4+26.3"),
+    ),
+    "perfected" to mapOf(
+        "1.21.1-neoforge" to listOf("maven.modrinth:sound-physics-perfected:ueESmGKc",
+                "maven.modrinth:yacl:3.8.2+1.21.1-neoforge"),
+    ),
+)
+optProp("withSoundPhysics")?.let { flavour ->
+    val byNode = soundPhysicsDevMods[flavour]
+        ?: throw GradleException("-PwithSoundPhysics takes ${soundPhysicsDevMods.keys}, not $flavour")
+    byNode[project.name]?.let { coordinates ->
+        repositories {
+            maven("https://api.modrinth.com/maven") { content { includeGroup("maven.modrinth") } }
+        }
+        dependencies {
+            coordinates.forEach { "runtimeOnly"(it) { isTransitive = false } }
+        }
+    }
+}
+
 if (isNeoForge && providers.gradleProperty("withResonance").isPresent) {
     val resonanceJarPath = optProp("resonanceJarPath")
         ?: throw GradleException("-PwithResonance needs -PresonanceJarPath=<the Resonance jar>")
+    repositories {
+        maven("https://maven.isxander.dev/releases") {
+            content { includeGroup("dev.isxander") }
+        }
+    }
     dependencies {
         "runtimeOnly"(files(resonanceJarPath))
         "runtimeOnly"("dev.isxander:yet-another-config-lib:3.7.1+1.21.1-neoforge") {
@@ -386,51 +452,151 @@ if (isNeoForge && providers.gradleProperty("withResonance").isPresent) {
     }
 }
 
+// The pages are written once for every node: they name no game class and reach the game through PageGame.
+// ArmaLib's ui part, nested in its config part, carries the page engine.
+val armaweaveVersion = prop("armaweave.version")
+// :core compiles against the engine too; a pin moved in one script alone would split the build.
+if (project(":core").extra["armaweaveVersion"] != armaweaveVersion) {
+    throw GradleException(":core pins ArmaWeave ${project(":core").extra["armaweaveVersion"]}, the nodes $armaweaveVersion")
+}
+// -Parmaweave.repo names a folder repository of an engine build, so a dev run loads the engine ArmaLib was built with.
+val armaweaveRepo = optProp("armaweave.repo")
+// -Parmaweave.mirror names a folder copy of pinned engine builds: the snapshot repository keeps only its newest build.
+val armaweaveMirror = optProp("armaweave.mirror")
+repositories {
+    if (armaweaveMirror != null) maven(uri(armaweaveMirror)) { content { includeGroup("dev.armadeus.armaweave") } }
+    if (armaweaveRepo != null) {
+        maven(uri(armaweaveRepo)) { content { includeGroup("dev.armadeus.armaweave") } }
+    } else {
+        maven("https://repo.armadeus.dev/releases") { content { includeGroup("dev.armadeus.armaweave") } }
+        maven("https://repo.armadeus.dev/snapshots") { content { includeGroup("dev.armadeus.armaweave") } }
+        // Private engine builds (0.3.0-dev.N) that only a local repository holds.
+        mavenLocal { content { includeGroup("dev.armadeus.armaweave") } }
+    }
+}
+// A timestamped engine build names its sibling modules as -SNAPSHOT; every configuration takes the pinned build of each.
+configurations.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "dev.armadeus.armaweave" && requested.version == "0.3.0-SNAPSHOT") {
+            useVersion(armaweaveVersion)
+        }
+    }
+}
+dependencies {
+    "compileOnly"("dev.armadeus.armaweave:armaweave-core:$armaweaveVersion")
+    "compileOnly"("dev.armadeus.armaweave:armaweave-media:$armaweaveVersion")
+    "rigCompileOnly"("dev.armadeus.armaweave:armaweave-core:$armaweaveVersion")
+    "rigCompileOnly"("dev.armadeus.armaweave:armaweave-opengl:$armaweaveVersion")
+    "testImplementation"("dev.armadeus.armaweave:armaweave-core:$armaweaveVersion")
+    // ArmaWeave's test fixtures are asked for by the capability Gradle names after its project, not the artifact id.
+    "testImplementation"("dev.armadeus.armaweave:armaweave-core:$armaweaveVersion") {
+        capabilities { requireCapability("dev.armadeus.armaweave:core-test-fixtures") }
+    }
+    "testImplementation"("dev.armadeus.armaweave:armaweave-swing:$armaweaveVersion")
+    "testImplementation"("dev.armadeus.armaweave:armaweave-media:$armaweaveVersion")
+    "testImplementation"("dev.armadeus:armalib-config-${project.name}:$armalibVersion")
+    "testImplementation"("dev.armadeus:armalib-media-${project.name}:$armalibVersion")
+}
+// Page sheets draw the pages outside the game, to be looked at; only the 1.21.1-neoforge node offers them.
+if (project.name == "1.21.1-neoforge" && rootProject.file("src/test/armaweave").isDirectory) {
+    val sheetsOut = rootProject.file("build/page-sheets")
+    // From the test source set's classes, so drawing the sheets compiles nothing the test task does not.
+    tasks.register<Test>("pageSheets") {
+        group = "verification"
+        description = "Draws the pages with fixture data into build/page-sheets (-PpageSheetsOnly=, -PpageSheetsLang=, -PpageSheetsSizes=)."
+        val tests = sourceSets.named("test")
+        testClassesDirs = tests.get().output.classesDirs
+        classpath = tests.get().runtimeClasspath
+        workingDir = rootProject.projectDir
+        filter { includeTestsMatching("*.sheets.PageSheets") }
+        environment("SOUNDSTAGE_PAGE_SHEETS", sheetsOut.absolutePath)
+        for ((prop, name) in listOf("pageSheetsOnly" to "_ONLY", "pageSheetsLang" to "_LANG", "pageSheetsSizes" to "_SIZES")) {
+            providers.gradleProperty(prop).orNull?.let { environment("SOUNDSTAGE_PAGE_SHEETS$name", it) }
+        }
+        maxHeapSize = "3g"
+        jvmArgs("-Djava.awt.headless=true")
+        outputs.upToDateWhen { false }
+        testLogging {
+            events("failed")
+            exceptionFormat = TestExceptionFormat.FULL
+        }
+    }
+    // Writes out the sheets' classpath and Lombok jar, so they can be compiled and drawn again without Gradle.
+    val sheetsWork = rootProject.file("build/page-sheets-work")
+    tasks.register("printSheetsCp") {
+        group = "verification"
+        dependsOn(":core:classes", ":engine:classes", ":api:classes", "compileTestJava", "processTestResources")
+        val own = listOf(":core", ":engine", ":api").map { rootProject.project(it).extensions.getByType<SourceSetContainer>()["main"].output }
+        val cp = files(own) + sourceSets.getByName("test").runtimeClasspath
+        val lombok = configurations.getByName("annotationProcessor").filter { it.name.startsWith("lombok") }
+        doLast {
+            sheetsWork.mkdirs()
+            File(sheetsWork, "cp.txt").writeText(cp.asPath)
+            File(sheetsWork, "lombok.txt").writeText(lombok.files.first().absolutePath)
+        }
+    }
+}
+
+sourceSets.named("main") {
+    java.srcDir(rootProject.file("src/armaweave/java"))
+    resources.srcDir(rootProject.file("src/armaweave/resources"))
+}
+sourceSets.named("test") { java.srcDir(rootProject.file("src/test/armaweave/java")) }
+if (shareJar != null) dependencies { "testRuntimeOnly"(files(shareJar)) }
+// The pages' own keys join the shipped language files, each the shipped file's keys and then the pages'.
+val pageLangOut = layout.buildDirectory.dir("armaweave-lang").get().asFile
+val shippedLangDir = rootProject.file("src/main/resources/assets/$soundstageModId/lang")
+val pageLangDir = rootProject.file("src/armaweave/lang")
+val mergePageLang = tasks.register("mergePageLang") {
+    val shipped = shippedLangDir
+    val pages = pageLangDir
+    val out = pageLangOut
+    val modId = soundstageModId
+    inputs.dir(shipped)
+    inputs.dir(pages)
+    outputs.dir(out)
+    doLast {
+        out.deleteRecursively()
+        val names = (shipped.list().orEmpty().toList() + pages.list().orEmpty().toList())
+            .filter { it.endsWith(".json") }.toSet()
+        for (name in names) {
+            val merged = LinkedHashMap<String, Any>()
+            for (source in listOf(File(shipped, name), File(pages, name))) {
+                if (!source.exists()) continue
+                @Suppress("UNCHECKED_CAST")
+                val words = JsonSlurper().parse(source) as Map<String, Any>
+                // A key in both folders would show only the pages' text, leaving the other copy dead and misleading.
+                val twice = words.keys.filter { it in merged }
+                if (twice.isNotEmpty()) throw GradleException("$name: ${twice.joinToString()} in both language folders")
+                merged.putAll(words)
+            }
+            val file = File(out, "assets/$modId/lang/$name")
+            file.parentFile.mkdirs()
+            file.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(merged)) + "\n")
+        }
+    }
+}
+tasks.named<ProcessResources>("processResources") {
+    dependsOn(mergePageLang)
+    val merged = pageLangOut
+    val langPath = "assets/$soundstageModId/lang/"
+    eachFile {
+        if (path.startsWith(langPath) && !file.startsWith(merged)) exclude()
+    }
+    from(merged)
+    from(rootProject.file("src/main/resources/assets/$soundstageModId")) {
+        include("icon.png")
+        into("assets/$soundstageModId/ui")
+    }
+}
+
 tasks.named<ProcessResources>("processResources") {
     if (isNeoForge && stonecutter.eval(stonecutter.current.version, ">=26.2")) {
         filesMatching("META-INF/neoforge.mods.toml") { filter { it.replace("logoFile = ", "iconFile = ") } }
     }
-    if (stonecutter.eval(stonecutter.current.version, ">=26.3")) {
-        inputs.property("advancementRecipesKey", "recipes")
-        filesMatching("data/*/advancement/recipes/**") { filter { it.replace("\"recipe\": ", "\"recipes\": ") } }
-        inputs.property("lootTableModifiers", "26.3")
-        val resourcesOut = destinationDir
-        doLast {
-            fun convert(node: Any?): Any? = when (node) {
-                is Map<*, *> -> {
-                    val out = LinkedHashMap<String, Any?>()
-                    for ((key, value) in node) {
-                        when (key) {
-                            "functions" -> {
-                                val modifiers = (value as List<*>).map { convert(it) }
-                                out["modifier"] = if (modifiers.size == 1) modifiers[0] else modifiers
-                            }
-                            "conditions" -> {
-                                val conditions = (value as List<*>).map { convert(it) }
-                                require(conditions.size == 1) { "26.3 loot tables: more than one condition in $node" }
-                                out["condition"] = conditions[0]
-                            }
-                            "function", "condition" -> out["type"] = value
-                            else -> out[key as String] = convert(value)
-                        }
-                    }
-                    out
-                }
-                is List<*> -> node.map { convert(it) }
-                else -> node
-            }
-            resourcesOut.walkTopDown()
-                .filter { it.isFile && it.extension == "json" && it.invariantSeparatorsPath.contains("/loot_table/") }
-                .forEach { file ->
-                    val json = JsonSlurper().parseText(file.readText())
-                    file.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(convert(json))))
-                }
-        }
-    }
-    if (!isFabric) exclude("soundstage.accesswidener")
-    else if (fabricAccessWidener.name != "soundstage.accesswidener") {
-        exclude("soundstage.accesswidener")
-        from(fabricAccessWidener) { rename { "soundstage.accesswidener" } }
+    if (!isFabric || fabricAccessWidener == null) exclude("soundstage.accesswidener")
+    if (isFabric && fabricAccessWidener == null) {
+        filesMatching("fabric.mod.json") { filter { line -> if (line.contains("\"accessWidener\"")) "" else line } }
     }
     from(rootProject.projectDir) {
         include("THIRD-PARTY-NOTICES.md")
@@ -444,255 +610,165 @@ tasks.named<ProcessResources>("processResources") {
     }
 }
 
-val recipeSource: File = rootProject.file("src/main/recipes")
-val recipeGeneratedRoot: File = layout.buildDirectory.dir("generated/recipes").get().asFile
-val recipeGeneratedDir = File(recipeGeneratedRoot, "data/$soundstageModId/recipe")
+// One row per speaker kind, in the order the tags list them: its id (block, item and block entity type alike), the
+// tool that mines it and its block model's particle. SpeakerKind lists the same kinds, and the two must agree.
+class SpeakerResources(val id: String, val tool: String, val particle: String,
+                       val lootComponents: List<String> = emptyList(), val musicSource: Boolean = true)
+val woodParticle = "minecraft:block/stripped_dark_oak_log"
+val speakerFamily = listOf(
+    SpeakerResources("speaker", "axe", woodParticle),
+    SpeakerResources("satellite_speaker", "axe", woodParticle),
+    SpeakerResources("center_speaker", "axe", woodParticle),
+    SpeakerResources("subwoofer", "axe", woodParticle),
+    SpeakerResources("compact_subwoofer", "axe", woodParticle),
+    SpeakerResources("slim_subwoofer", "axe", woodParticle),
+    SpeakerResources("stage_subwoofer", "axe", "minecraft:block/black_concrete"),
+    SpeakerResources("party_box", "axe", woodParticle),
+    SpeakerResources("tower_speaker", "axe", woodParticle),
+    SpeakerResources("soundbar", "axe", woodParticle),
+    SpeakerResources("studio_monitor", "axe", woodParticle),
+    SpeakerResources("stage_monitor", "axe", woodParticle),
+    SpeakerResources("in_ceiling_speaker", "pickaxe", "minecraft:block/white_concrete"),
+    SpeakerResources("pa_horn_speaker", "pickaxe", "minecraft:block/light_gray_concrete"),
+    SpeakerResources("line_array_speaker", "pickaxe", "minecraft:block/black_concrete"),
+    SpeakerResources("heritage_monitor", "axe", woodParticle),
+    SpeakerResources("garden_bollard", "pickaxe", "minecraft:block/deepslate_tiles"),
+    SpeakerResources("portable_mini", "axe", "minecraft:block/gray_wool",
+        lootComponents = listOf("$soundstageModId:portable_session")),
+    SpeakerResources("pa_top_15", "pickaxe", "minecraft:block/black_concrete"),
+    SpeakerResources("cardioid_subwoofer", "axe", woodParticle),
+    SpeakerResources("horn_subwoofer", "axe", woodParticle),
+    SpeakerResources("sealed_bookshelf", "axe", woodParticle),
+)
+// The other blocks, by the tool that mines them.
+val otherBlocksByTool = mapOf("pickaxe" to listOf("receiver", "screen", "speaker_stand", "sub_pole"))
 
-val recipeObjectForm = armalib.target.minecraft == "1.21.1" || is1201
-val recipeResultItem = is1201
-val generateRecipes = tasks.register("generateRecipes") {
-    val source = recipeSource
-    val out = recipeGeneratedDir
-    val objectForm = recipeObjectForm
-    val resultItem = recipeResultItem
-    inputs.dir(source)
-    inputs.property("objectForm", objectForm)
-    inputs.property("resultItem", resultItem)
-    outputs.dir(out)
-    doLast {
-        out.deleteRecursively()
-        out.mkdirs()
-        val ingredient: (Any) -> Any = { value ->
-            when {
-                !objectForm -> value
-                value !is String -> value
-                value.startsWith("#") -> mapOf("tag" to value.substring(1))
-                else -> mapOf("item" to value)
-            }
-        }
-        source.listFiles { f -> f.extension == "json" }?.forEach { file ->
-            @Suppress("UNCHECKED_CAST")
-            val json = JsonSlurper().parse(file) as MutableMap<String, Any>
-            @Suppress("UNCHECKED_CAST")
-            (json["key"] as? Map<String, Any>)?.let { key ->
-                json["key"] = key.mapValues { (_, value) -> ingredient(value) }
-            }
-            @Suppress("UNCHECKED_CAST")
-            (json["ingredients"] as? List<Any>)?.let { list ->
-                json["ingredients"] = list.map(ingredient)
-            }
-            @Suppress("UNCHECKED_CAST")
-            (json["result"] as? MutableMap<String, Any>)?.let { result ->
-                if (resultItem && "id" in result) result["item"] = result.remove("id")!!
-            }
-            File(out, file.name).writeText(
-                JsonOutput.prettyPrint(JsonOutput.toJson(json)) + "\n")
-        }
-        println("soundstage: generated ${out.listFiles()?.size ?: 0} recipes" + (if (objectForm) " in the object form" else ""))
-    }
-}
-
-val itemModelsGeneratedRoot: File = layout.buildDirectory.dir("generated/itemModels").get().asFile
-val specialItems = listOf("speaker", "satellite_speaker", "center_speaker", "subwoofer", "party_box", "receiver")
-val heldItems = listOf("remote")
-val plainItems = listOf("screen", "speaker_link")
-val generateItemModels = tasks.register("generateItemModels") {
-    val modelDir = rootProject.file("src/main/resources/assets/$soundstageModId/models/item")
-    val out = itemModelsGeneratedRoot
-    val enabled = armalib.target.minecraft != "1.21.1" && !is1201
-    val special = specialItems
-    val held = heldItems
-    val plain = plainItems
+// The speakers' tags, particle-only block models and reset recipes are written from the rows above; the reset recipes
+// join the hand-written recipes, which ArmaLib's resources turn into each node's form.
+val speakerResourcesDir = layout.buildDirectory.dir("generated/soundstage/speakers")
+val generateSpeakerResources = tasks.register("generateSpeakerResources") {
     val modId = soundstageModId
-    inputs.dir(modelDir)
-    inputs.property("enabled", enabled)
+    fun quoted(values: List<String>) = values.joinToString(",\n") { "    \"$it\"" }
+    fun tag(values: List<String>) = "{\n  \"replace\": false,\n  \"values\": [\n${quoted(values)}\n  ]\n}\n"
+    val files = linkedMapOf<String, String>()
+    for (kind in speakerFamily) {
+        files["resources/assets/$modId/models/block/${kind.id}.json"] =
+            "{\n  \"textures\": {\n    \"particle\": \"${kind.particle}\"\n  }\n}\n"
+        val item = "$modId:${kind.id}"
+        files["recipes/${kind.id}_reset.json"] = JsonOutput.prettyPrint(JsonOutput.toJson(linkedMapOf(
+            "unlock" to item, "type" to "minecraft:crafting_shapeless", "category" to "redstone",
+            "ingredients" to listOf(item), "result" to linkedMapOf("count" to 1, "id" to item)))) + "\n"
+    }
+    for (tool in listOf("axe", "pickaxe")) {
+        val blocks = otherBlocksByTool[tool].orEmpty() + speakerFamily.filter { it.tool == tool }.map { it.id }
+        files["resources/data/minecraft/tags/block/mineable/$tool.json"] = tag(blocks.map { "$modId:$it" })
+    }
+    files["resources/data/$modId/tags/block/music_source.json"] =
+        tag(speakerFamily.filter { it.musicSource }.map { "$modId:${it.id}" })
+    val handRecipes = rootProject.file("src/main/recipes")
+    val out = speakerResourcesDir
+    inputs.property("files", files)
+    inputs.dir(handRecipes)
     outputs.dir(out)
     doLast {
-        out.deleteRecursively()
-        if (!enabled) return@doLast
-        val items = File(out, "assets/$modId/items").apply { mkdirs() }
-        val models = File(out, "assets/$modId/models/item").apply { mkdirs() }
-        for (name in special) {
-            @Suppress("UNCHECKED_CAST")
-            val json = JsonSlurper().parse(File(modelDir, "$name.json")) as MutableMap<String, Any>
-            json.remove("parent")
-            File(models, "$name.json").writeText(JsonOutput.prettyPrint(JsonOutput.toJson(json)) + "\n")
-            val blockItem = { inLevel: Boolean -> """{"type": "minecraft:special", "base": "$modId:item/$name", "model": {"type": "$modId:block_item", "level": $inLevel}}""" }
-            File(items, "$name.json").writeText("""{"model": {"type": "minecraft:select", "property": "minecraft:display_context", "cases": [{"when": ["thirdperson_righthand", "thirdperson_lefthand", "ground", "fixed", "head", "on_shelf"], "model": ${blockItem(true)}}], "fallback": ${blockItem(false)}}}""" + "\n")
-        }
-        for (name in held) {
-            @Suppress("UNCHECKED_CAST")
-            val json = JsonSlurper().parse(File(modelDir, "$name.json")) as MutableMap<String, Any>
-            json.remove("parent")
-            File(models, "$name.json").writeText(JsonOutput.prettyPrint(JsonOutput.toJson(json)) + "\n")
-            val model = { inHand: Boolean, inLevel: Boolean, icon: Boolean -> """{"type": "minecraft:special", "base": "$modId:item/$name", "model": {"type": "$modId:$name", "held": $inHand, "level": $inLevel, "icon": $icon}}""" }
-            val cases = listOf(
-                """{"when": ["firstperson_righthand", "firstperson_lefthand"], "model": ${model(true, false, false)}}""",
-                """{"when": ["thirdperson_righthand", "thirdperson_lefthand"], "model": ${model(true, true, false)}}""",
-                """{"when": ["ground", "fixed", "head", "on_shelf"], "model": ${model(false, true, false)}}""",
-                """{"when": ["gui"], "model": ${model(false, false, true)}}""")
-            File(items, "$name.json").writeText("""{"model": {"type": "minecraft:select", "property": "minecraft:display_context", "cases": [${cases.joinToString(", ")}], "fallback": ${model(false, false, false)}}}""" + "\n")
-        }
-        for (name in plain) {
-            File(items, "$name.json").writeText("""{"model": {"type": "minecraft:model", "model": "$modId:item/$name"}}""" + "\n")
-        }
+        val root = out.get().asFile
+        root.deleteRecursively()
+        handRecipes.listFiles { f -> f.extension == "json" }?.forEach { it.copyTo(File(root, "recipes/${it.name}")) }
+        for ((path, text) in files) File(root, path).apply { parentFile.mkdirs() }.writeText(text)
     }
 }
-
+tasks.named("generateModResources") { dependsOn(generateSpeakerResources) }
 tasks.named<ProcessResources>("processResources") {
-    dependsOn(generateItemModels)
-    if (armalib.target.minecraft != "1.21.1" && !is1201) {
-        val generatedPath = itemModelsGeneratedRoot.absolutePath
-        for (name in specialItems + heldItems) {
-            filesMatching("assets/$soundstageModId/models/item/$name.json") {
-                if (!file.absolutePath.startsWith(generatedPath)) exclude()
-            }
-        }
+    dependsOn(generateSpeakerResources)
+    from(speakerResourcesDir.map { it.dir("resources") })
+}
+val cabinetItemModel: File = rootProject.file("src/main/models/cabinet_item.json")
+armalibResources {
+    recipes.set(speakerResourcesDir.map { it.dir("recipes") })
+    advancementFolder.set("redstone")
+    for (kind in speakerFamily) {
+        val name = kind.id
+        val model = "$soundstageModId:block/$name"
+        rotationBlockstate(name, linkedMapOf("true" to model, "false" to model), "grille")
+        val components = listOf("$soundstageModId:speaker_finish", "$soundstageModId:speaker_settings")
+        blockLoot(name, components + kind.lootComponents, listOf("grille"))
+        itemModel(name, cabinetItemModel)
+        specialItem(name, "$soundstageModId:block_item", template = cabinetItemModel)
     }
-    from(itemModelsGeneratedRoot)
-    dependsOn(generateRecipes)
-    from(recipeGeneratedRoot)
+    val receiverTextures = mapOf("particle" to "$soundstageModId:block/receiver_casing")
+    itemModel("receiver", cabinetItemModel, receiverTextures)
+    specialItem("receiver", "$soundstageModId:block_item", template = cabinetItemModel, textures = receiverTextures)
+    specialItem("remote", "$soundstageModId:remote", held = true, icon = true)
+    plainItem("screen", "speaker_link", "speaker_stand", "sub_pole")
+    rotationBlockstate("receiver", mapOf("" to "$soundstageModId:block/receiver"), turned = false)
+    blockLoot("receiver", listOf("$soundstageModId:speaker_finish"))
+    blockLoot("screen")
+    blockLoot("speaker_stand")
+    blockLoot("sub_pole")
 }
 
-val lootTables1201Root: File = layout.buildDirectory.dir("generated/lootTables1201").get().asFile
-val generateLootTables1201 = tasks.register("generateLootTables1201") {
-    val source = rootProject.file("src/main/resources/data")
-    val out = lootTables1201Root
-    val enabled = is1201
-    inputs.dir(source)
-    inputs.property("enabled", enabled)
-    outputs.dir(out)
-    doLast {
-        out.deleteRecursively()
-        if (!enabled) return@doLast
-        source.listFiles()?.forEach { namespace ->
-            val tables = File(namespace, "loot_table")
-            if (!tables.isDirectory) return@forEach
-            tables.walkTopDown().filter { it.isFile && it.extension == "json" }.forEach { file ->
-                @Suppress("UNCHECKED_CAST")
-                val json = JsonSlurper().parse(file) as MutableMap<String, Any>
-                fun strip(node: Any?) {
-                    when (node) {
-                        is MutableMap<*, *> -> {
-                            @Suppress("UNCHECKED_CAST")
-                            val map = node as MutableMap<String, Any?>
-                            (map["functions"] as? MutableList<Any?>)?.removeIf {
-                                (it as? Map<*, *>)?.get("function") == "minecraft:copy_components"
-                            }
-                            map.values.forEach(::strip)
-                        }
-                        is List<*> -> node.forEach(::strip)
-                    }
-                }
-                strip(json)
-                val target = File(out, "data/${namespace.name}/loot_tables/${file.relativeTo(tables).path}")
-                target.parentFile.mkdirs()
-                target.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(json)) + "\n")
-            }
-        }
-    }
-}
-if (is1201) tasks.named<ProcessResources>("processResources") {
-    dependsOn(generateLootTables1201)
-    exclude("data/*/loot_table/**")
-    from(lootTables1201Root)
-    filesMatching("data/*/advancement/**") {
-        filter { line -> Regex("\"items\": \"([^\"]+)\"").replace(line) { "\"items\": [\"${it.groupValues[1]}\"]" } }
-    }
-    filesMatching("pack.mcmeta") {
-        filter { line -> line.replace(Regex("\"pack_format\": \\d+"), "\"pack_format\": 15").replace(Regex(",\\s*\"supported_formats\": \\[[^]]*]"), "") }
-    }
-    val renames = listOf("recipe" to "recipes", "loot_table" to "loot_tables", "advancement" to "advancements",
-        "tags/block" to "tags/blocks", "tags/item" to "tags/items")
-    eachFile {
-        for ((singular, plural) in renames) {
-            val match = Regex("^data/([^/]+)/${Regex.escape(singular)}/").find(path) ?: continue
-            path = "data/${match.groupValues[1]}/$plural/" + path.substring(match.range.last + 1)
-            break
-        }
-    }
-}
-
-if (is1201) tasks.named("test") { enabled = false }
-if (is1201) tasks.named("compileTestJava") { enabled = false }
 tasks.named<Test>("test") {
     workingDir = rootProject.projectDir
+    // The engine's fetcher takes a name under .test, which no resolver answers, as a public host on 127.0.0.1.
+    systemProperty("armaweave.test.hostSuffix", "test")
     testLogging {
         events("failed")
         exceptionFormat = TestExceptionFormat.FULL
     }
 }
 
-val checkLoaderIsolation = tasks.register("checkLoaderIsolation") {
-    val javaDir = rootProject.file("src/main/java/com/nachtraben/soundstage")
-    inputs.dir(javaDir)
-    outputs.upToDateWhen { true }
-    doLast {
-        val loaderApi = Regex("""\b(net\.neoforged|net\.minecraftforge|net\.fabricmc|dev\.architectury)\b""")
-        val allowedDir = File(javaDir, "platforms")
-
-        val offenders = javaDir.walkTopDown()
-            .filter { it.isFile && it.extension == "java" }
-            .filterNot { it.startsWith(allowedDir) }
-            .mapNotNull { f ->
-                val hits = mutableListOf<String>()
-                f.readLines().forEachIndexed { i, line ->
-                    if (loaderApi.containsMatchIn(line)) {
-                        hits += "  ${f.relativeTo(javaDir)}:${i + 1}  ${line.trim()}"
-                    }
-                }
-                if (hits.isEmpty()) null else hits.joinToString("\n")
-            }.toList()
-
-        if (offenders.isNotEmpty()) {
-            throw GradleException(
-                "Loader APIs must stay inside platforms/, but found:\n" +
-                    offenders.joinToString("\n") +
-                    "\n\nEither put the loader-specific part in platforms/ and reach it through a " +
-                    "neutral seam; config/SoundstageSettings is the worked example."
-            )
-        }
-    }
-}
-
-tasks.named("check") { dependsOn(checkLoaderIsolation) }
-
 val checkSoftDependencyIsolation = tasks.register("checkSoftDependencyIsolation") {
     dependsOn(tasks.named("classes"))
     val classesDir = layout.buildDirectory.dir("classes/java/main")
+    val planted = layout.buildDirectory.dir("soundstage/isolation-red-control")
     inputs.dir(classesDir)
     outputs.upToDateWhen { true }
     doLast {
-        val isolated = mapOf(
-            "dev/nachtraben/resonance/api/" to
-                "com/nachtraben/soundstage/client/audio/resonance/ResonanceStreamingSoundInstance"
+        // Each prefix may be named only by the classes `allowed` accepts: the Resonance bridge, or client code.
+        fun clientOnly(path: String) = path.startsWith("com/nachtraben/soundstage/client/") ||
+            path.startsWith("com/nachtraben/soundstage/mixin/client/")
+        class Isolated(val prefix: String, val allowed: (String) -> Boolean, val where: String)
+        val bridge = "com/nachtraben/soundstage/client/audio/resonance/ResonanceStreamingSoundInstance"
+        val isolated = listOf(
+            Isolated("dev/nachtraben/resonance/api/", { it == bridge || it.startsWith("$bridge$") }, bridge),
+            Isolated("com/nachtraben/soundstage/engine/", ::clientOnly, "client code"),
+            Isolated("org/lwjgl/openal/", ::clientOnly, "client code")
         )
+        fun offenders(root: File, rule: Isolated) = root.walkTopDown()
+            .filter { it.isFile && it.extension == "class" }
+            .filter { it.readBytes().toString(Charsets.ISO_8859_1).contains(rule.prefix) }
+            .map { it.relativeTo(root).path.removeSuffix(".class") }
+            .filterNot(rule.allowed)
+            .toList()
         val root = classesDir.get().asFile
         if (!root.exists()) return@doLast
 
         val failures = mutableListOf<String>()
-        for ((prefix, bridge) in isolated) {
-            val offenders = root.walkTopDown()
-                .filter { it.isFile && it.extension == "class" }
-                .filter {
-                    it.readBytes().toString(Charsets.ISO_8859_1).contains(prefix)
-                }
-                .map { it.relativeTo(root).path.removeSuffix(".class") }
-                .filterNot { it == bridge || it.startsWith("$bridge$") }
-                .toList()
-            if (offenders.isNotEmpty()) {
-                failures += "$prefix must be referenced only by $bridge, but is also referenced by:\n" +
-                    offenders.joinToString("\n") { "  $it" }
+        for (rule in isolated) {
+            val found = offenders(root, rule)
+            if (found.isNotEmpty()) {
+                failures += "${rule.prefix} must be referenced only by ${rule.where}, but is also referenced by:\n" +
+                    found.joinToString("\n") { "  $it" }
             }
         }
         if (failures.isNotEmpty()) {
             throw GradleException(
                 failures.joinToString("\n\n") +
-                    "\n\nThis makes an optional dependency mandatory: the mod will fail to load for " +
-                    "anyone without it installed. Reach the type through the bridge class instead, " +
-                    "resolved by name — see ResonanceStreamingSoundInstance."
+                    "\n\nThis makes an optional or client-only dependency mandatory: the mod will fail to load " +
+                    "for anyone without it installed, or on a dedicated server. Reach a Resonance type through " +
+                    "the bridge class instead, resolved by name; keep the engine and OpenAL in client code."
             )
         }
+        val red = planted.get().asFile.apply { deleteRecursively(); mkdirs() }
+        for (rule in isolated) {
+            File(red, "Planted.class").writeBytes("${rule.prefix}Planted".toByteArray(Charsets.ISO_8859_1))
+            if (offenders(red, rule) != listOf("Planted")) {
+                throw GradleException(
+                    "planted fault not caught: a class naming ${rule.prefix} outside ${rule.where} passed"
+                )
+            }
+        }
+        println("checkSoftDependencyIsolation: clean; planted fault caught as it must be")
     }
 }
 
@@ -700,11 +776,15 @@ tasks.named("check") { dependsOn(checkSoftDependencyIsolation) }
 
 val checkSoundstageNotices = tasks.register("checkSoundstageNotices") {
     group = "verification"
-    description = "Fails if a jar nested in the release jar has no entry in THIRD-PARTY-NOTICES.md."
+    description = "Fails if a jar nested in the release jar, at any depth, has no entry in THIRD-PARTY-NOTICES.md, " +
+        "or if the nested page engine is not the one this build compiles against."
     val releaseJar = armalib.releaseJar
     val notices = rootProject.file("THIRD-PARTY-NOTICES.md")
+    val node = project.name
+    val engine = armaweaveVersion
     inputs.file(releaseJar)
     inputs.file(notices)
+    inputs.property("engine", engine)
     outputs.upToDateWhen { true }
     doLast {
         val jar = releaseJar.get().asFile
@@ -712,49 +792,66 @@ val checkSoundstageNotices = tasks.register("checkSoundstageNotices") {
             @Suppress("UNCHECKED_CAST")
             return JsonSlurper().parseText(text) as Map<String, Any>
         }
-        val (entries, nested) = ZipFile(jar).use { zip ->
-            fun read(name: String) = zip.getEntry(name)?.let { zip.getInputStream(it).readBytes().toString(Charsets.UTF_8) }
-            val names = zip.entries().toList().map { it.name }
-            val ids = read("META-INF/jarjar/metadata.json")?.let { metadata ->
+        fun isNested(name: String) =
+            (name.startsWith("META-INF/jarjar/") || name.startsWith("META-INF/jars/")) && name.endsWith(".jar")
+        fun wanted(name: String) =
+            isNested(name) || name == "META-INF/jarjar/metadata.json" || name == "fabric.mod.json"
+        fun contents(bytes: ByteArray): Map<String, ByteArray> = ZipInputStream(bytes.inputStream()).use { input ->
+            generateSequence { input.nextEntry }.filter { wanted(it.name) }.associate { it.name to input.readBytes() }.toMap()
+        }
+        class Nested(val id: String, val version: String, val depth: Int)
+        val found = mutableListOf<Nested>()
+        val miscounted = mutableListOf<String>()
+        // NeoForge and Forge name nested jars in jarjar metadata; Fabric by file, with the version in the jar.
+        fun walk(files: Map<String, ByteArray>, where: String, depth: Int) {
+            val listed: List<Triple<String, String, String>> = files["META-INF/jarjar/metadata.json"]?.let { metadata ->
                 @Suppress("UNCHECKED_CAST")
-                (json(metadata)["jars"] as List<Map<String, Any>>).map { entry ->
+                (json(metadata.toString(Charsets.UTF_8))["jars"] as List<Map<String, Any>>).map { entry ->
                     @Suppress("UNCHECKED_CAST")
                     val id = entry["identifier"] as Map<String, String>
-                    "${id["group"]}:${id["artifact"]}"
+                    @Suppress("UNCHECKED_CAST")
+                    val version = (entry["version"] as Map<String, String>)["artifactVersion"].toString()
+                    Triple("${id["group"]}:${id["artifact"]}", version, entry["path"].toString())
                 }
-            } ?: read("fabric.mod.json")?.let { mod ->
+            } ?: files["fabric.mod.json"]?.let { mod ->
                 @Suppress("UNCHECKED_CAST")
-                ((json(mod)["jars"] as? List<Map<String, String>>) ?: emptyList()).map { entry ->
+                ((json(mod.toString(Charsets.UTF_8))["jars"] as? List<Map<String, String>>) ?: emptyList()).map { entry ->
                     val file = entry.getValue("file")
-                    val inner = ZipInputStream(zip.getInputStream(zip.getEntry(file))).use { input ->
-                        generateSequence { input.nextEntry }.firstOrNull { it.name == "fabric.mod.json" }
-                            ?.let { input.readBytes().toString(Charsets.UTF_8) }
-                    } ?: throw GradleException("$file, nested in ${jar.name}, has no fabric.mod.json")
-                    val version = json(inner)["version"].toString()
-                    ":" + file.substringAfterLast('/').removeSuffix(".jar").removeSuffix("-$version")
+                    val inner = files[file]?.let { contents(it)["fabric.mod.json"] }
+                        ?: throw GradleException("$file, nested in $where, has no fabric.mod.json")
+                    val version = json(inner.toString(Charsets.UTF_8))["version"].toString()
+                    Triple(":" + file.substringAfterLast('/').removeSuffix(".jar").removeSuffix("-$version"), version, file)
                 }
             } ?: emptyList()
-            names to ids
-        }
-        val nestedFiles = entries.filter {
-            (it.startsWith("META-INF/jarjar/") || it.startsWith("META-INF/jars/")) && it.endsWith(".jar")
-        }
-
-        fun problems(text: String): List<String> {
-            val found = mutableListOf<String>()
-            if (nestedFiles.size != nested.size) {
-                found += "the jar nests ${nestedFiles.size} jars but its metadata names ${nested.size}"
+            val jars = files.keys.filter(::isNested)
+            if (jars.size != listed.size) miscounted += "$where nests ${jars.size} jars but its metadata names ${listed.size}"
+            for ((id, version, path) in listed) {
+                found += Nested(id, version, depth)
+                files[path]?.let { walk(contents(it), "$where > ${path.substringAfterLast('/')}", depth + 1) }
             }
-            nested.filterNot { text.contains(it) }.forEach {
-                found += "nests $it, which THIRD-PARTY-NOTICES.md does not name"
+        }
+        val entries = ZipFile(jar).use { zip ->
+            val names = zip.entries().toList().map { it.name }
+            walk(names.filter(::wanted).associateWith { zip.getInputStream(zip.getEntry(it)).readBytes() }, jar.name, 0)
+            names
+        }
+        // Fabric names a nested jar by file and version, so a version suffix is dropped before matching the notices.
+        val version = Regex("-\\d+(\\.\\d+)*(\\.Final|-rc\\.\\d+|-SNAPSHOT)?$")
+        val ids = found.map { it.id.replace(version, "") }.distinct()
+
+        // A part nested for every node is named once in the notices with <node> in place of the node's name.
+        fun problems(text: String): List<String> {
+            val problems = miscounted.toMutableList()
+            ids.filterNot { text.contains(it) || text.contains(it.replace(node, "<node>")) }.forEach {
+                problems += "nests $it, which THIRD-PARTY-NOTICES.md does not name"
             }
             if ("META-INF/soundstage/THIRD-PARTY-NOTICES.md" !in entries) {
-                found += "does not carry META-INF/soundstage/THIRD-PARTY-NOTICES.md"
+                problems += "does not carry META-INF/soundstage/THIRD-PARTY-NOTICES.md"
             }
             if (entries.none { it.startsWith("META-INF/soundstage/licenses/") }) {
-                found += "carries no licence texts under META-INF/soundstage/licenses/"
+                problems += "carries no licence texts under META-INF/soundstage/licenses/"
             }
-            return found
+            return problems
         }
 
         val text = notices.readText()
@@ -763,15 +860,20 @@ val checkSoundstageNotices = tasks.register("checkSoundstageNotices") {
             throw GradleException("${jar.name}'s third-party notices are incomplete:\n  - " +
                 green.joinToString("\n  - "))
         }
-        if (nested.isEmpty()) throw GradleException("${jar.name} nests nothing, so this check checks nothing")
-        val removed = nested.first()
-        val red = problems(text.replace(removed, ""))
-        if (red.none { it.contains(removed) }) {
-            throw GradleException("planted fault not caught: with $removed removed from the notices the check " +
-                "reported nothing about it")
+        val engines = found.filter { it.id.endsWith(":armaweave-core") }.map { it.version }.distinct()
+        if (engines != listOf(engine)) {
+            throw GradleException("${jar.name} nests the page engine $engines, but this build compiles against $engine")
         }
-        println("checkSoundstageNotices: ${jar.name} OK, ${nested.size} nested jars named: ${nested.joinToString()}")
-        println("checkSoundstageNotices: planted fault ($removed removed from the notices) caught as it must be: ${red.first { it.contains(removed) }}")
+        // The planted fault is a part only a walk below the top level finds.
+        val deep = found.firstOrNull { it.depth >= 2 }?.id?.replace(version, "")
+            ?: throw GradleException("${jar.name} nests nothing two levels down, so the walk below the top is unchecked")
+        val red = problems(text.replace(deep, "").replace(deep.replace(node, "<node>"), ""))
+        if (red.none { it.contains(deep) }) {
+            throw GradleException("planted fault not caught: with $deep removed from the notices the check reported " +
+                "nothing about it")
+        }
+        println("checkSoundstageNotices: ${jar.name} OK, ${ids.size} nested jars named, engine $engine")
+        println("checkSoundstageNotices: planted fault ($deep removed from the notices) caught as it must be")
     }
 }
 tasks.named("check") { dependsOn(checkSoundstageNotices) }
@@ -831,3 +933,34 @@ val checkShippedLicenceRedControl = tasks.register("checkShippedLicenceRedContro
     }
 }
 tasks.named("check") { dependsOn(checkShippedLicenceRedControl) }
+
+// The pages' own strings, merged into the shipped files, are held to the same rule.
+armalibTranslations {
+    dirs.from(rootProject.file("src/armaweave/lang"))
+}
+
+val checkPagesGameFree = tasks.register("checkPagesGameFree") {
+    group = "verification"
+    description = "Fails if the pages' sources name a game or LWJGL class: they are compiled unchanged on every node."
+    val pages = rootProject.file("src/armaweave/java")
+    inputs.dir(pages)
+    outputs.upToDateWhen { true }
+    doLast {
+        val game = Regex("""\b(?:net\.minecraft|com\.mojang|org\.lwjgl)\.""")
+        fun offences(name: String, text: String) = text.lineSequence().withIndex()
+            .filter { game.containsMatchIn(it.value) }
+            .map { "$name:${it.index + 1}: ${it.value.trim()}" }.toList()
+        val found = pages.walkTopDown().filter { it.isFile && it.extension == "java" }
+            .flatMap { offences(it.relativeTo(pages).path, it.readText()) }.toList()
+        if (found.isNotEmpty()) {
+            throw GradleException("The pages name game classes; reach the game through PageGame instead:\n  " +
+                    found.joinToString("\n  "))
+        }
+        val planted = offences("Planted.java", "package com.example;\n\nimport net.minecraft.core.BlockPos;\n")
+        if (planted.isEmpty()) {
+            throw GradleException("planted fault not caught: a page importing net.minecraft.core.BlockPos passed")
+        }
+        println("checkPagesGameFree: no page names a game class; planted fault caught as it must be: ${planted.first()}")
+    }
+}
+tasks.named("check") { dependsOn(checkPagesGameFree) }

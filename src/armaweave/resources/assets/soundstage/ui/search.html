@@ -1,0 +1,57 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="fonts.css">
+    <link rel="stylesheet" href="theme.css">
+    <link rel="stylesheet" href="speaker.css">
+    <link rel="stylesheet" href="canvas.css">
+    <link rel="stylesheet" href="search.css">
+</head>
+<body>
+<div class="screen">
+    <div class="panel speaker search" role="dialog" aria-label="{heading}">
+        <header>
+            <img src="{playlist ? 'icon:folder' : 'icon:music'}" alt="">
+            <span class="title search-title" title="{heading}">{heading}</span>
+            <span class="dim search-count">{$t(count.key, count.shown, count.total)}</span>
+            <span class="grow"></span>
+            <button class="primary add-all" onclick="addAll" if="editable && !allAdded" disabled="{!list.shown}">{$t.gui.soundstage.page.results.add_all} ({list.count.total})</button>
+            <button class="primary add-all done" if="editable && allAdded" disabled="true">{addedText}</button>
+            <button class="icon" onclick="close" title="{$t.gui.soundstage.receiver.close}" aria-label="{$t.gui.soundstage.receiver.close}"><img src="icon:close" alt=""></button>
+        </header>
+        <form class="search-again" if="!playlist && editable" onsubmit="searchAgain">
+            <input bind="draft" placeholder="{$t.gui.soundstage.page.results.search_again}" aria-label="{$t.gui.soundstage.page.now.search}">
+            <button class="primary" disabled="{!draft}">{$t.gui.soundstage.page.now.search}</button>
+        </form>
+        <div class="body results">
+            <p class="dim empty" if="list.loading && !list.shown">{$t.gui.soundstage.browse.loading}</p>
+            <p class="dim empty" if="list.error">{list.error}</p>
+            <p class="dim empty" if="empty">{emptyText}</p>
+            <div class="result" each="r in rows" key="{r.index}/{r.entry.id}" virtual="28"
+                      ondblclick="list.activate(r.index)" oncontextmenu="list.menu(r.index)"
+                      title="{editable ? $t('gui.soundstage.page.browse.row_hint_play') : ''}">
+                <span class="result-art" class:placeholder="!r.art">
+                    <img if="r.art" class="art-fit" src="{r.art}" alt="">
+                    <img if="!r.art" src="icon:music" alt="">
+                </span>
+                <div class="result-text">
+                    <div class="result-title">{r.title}</div>
+                    <div class="dim result-sub" if="r.subtitle">{r.subtitle}</div>
+                </div>
+                <span class="dim result-len">{r.entry.live ? $t.gui.soundstage.page.chip.live : r.length}</span>
+                <button class="icon act play" onclick="list.playAt(r.index)" ondblclick="list.playAt(r.index)" if="editable"
+                                title="{$t.gui.soundstage.receiver.play_now}"
+                                aria-label="{$t('gui.soundstage.page.browse.play_named', r.title)}">
+                    <img src="icon:play" alt=""></button>
+                <button class="icon act" class:on="r.queued" onclick="list.enqueue(r.index)" ondblclick="list.enqueue(r.index)" if="editable"
+                                title="{r.queued ? $t.gui.soundstage.page.results.queued : $t.gui.soundstage.page.browse.add_to_queue}"
+                                aria-label="{$t('gui.soundstage.page.browse.add_named', r.title)}">
+                    <img if="!r.queued" src="icon:plus" alt=""><img if="r.queued" src="icon:check" alt=""></button>
+            </div>
+            <button class="pill more" if="list.more" onclick="list.more">{$t.gui.soundstage.page.browse.load_more}</button>
+        </div>
+    </div>
+</div>
+</body>
+</html>

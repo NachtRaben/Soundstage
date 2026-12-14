@@ -1,0 +1,35 @@
+
+*, ::before, ::after { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; padding: 0; background: transparent; }
+body { font-family: "Inter", sans-serif; }
+.dialog-screen, .dialog { color: var(--text); }
+.grow { flex: 1; min-width: 0; }
+.dialog-screen { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+                 background: rgba(0, 0, 0, 0.55); font-size: clamp(9px, 2vmin, 12px); }
+.dialog { width: min(92vw, 28em); max-height: 96vh; border-radius: 2em; background: var(--card); padding: 1.6em 1.6em 0.8em;
+          display: flex; flex-direction: column; align-items: stretch; color: var(--text); overflow-y: auto; }
+.dialog .badge { align-self: center; width: 3.4em; height: 3.4em; border-radius: 1.7em; background: var(--accentBox);
+                 display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.dialog .badge img { width: 1.7em; height: 1.7em; color: var(--accent); }
+.dialog .dt { margin-top: 0.8em; text-align: center; font-family: "Inter ExtraBold", sans-serif; font-size: 1.55em; line-height: 1.25; }
+.dialog .ds { margin-top: 0.4em; text-align: center; font-size: 1em; color: var(--text2); }
+.dialog .dl { margin-top: 1.4em; display: flex; font-family: "Inter SemiBold", sans-serif; font-size: 0.85em; color: var(--text2); }
+.dialog input { margin-top: 0.5em; height: 3.2em; border-radius: 0.75em; background: var(--bg); color: var(--text);
+                border: 2px solid var(--accent); padding: 0 0.8em; font-size: 1.1em; font-family: "Inter SemiBold", sans-serif;
+                caret-color: var(--accent); }
+.dialog .namerow { margin-top: 0.5em; display: flex; align-items: center; gap: 0.5em; }
+.dialog .namerow input { margin-top: 0; flex: 1; min-width: 0; }
+.dialog .suggest { width: 3.2em; height: 3.2em; border-radius: 1em; background: var(--tonal); display: flex;
+                   align-items: center; justify-content: center; border: none; color: var(--text); flex-shrink: 0; }
+.dialog .suggest img { width: 1.4em; height: 1.4em; }
+.dialog .suggest:hover { background: var(--text2); }
+.dialog .locked { margin-top: 0.5em; font-weight: bold; font-size: 1.1em; overflow-wrap: anywhere; }
+.dialog .dh { margin-top: 0.6em; font-size: 0.85em; color: var(--text2); }
+.dialog .save { margin-top: 1.2em; height: 3em; border-radius: 1.5em; background: var(--accent); color: var(--onAccent);
+                display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 1.1em;
+                border: 2px solid var(--accent); flex-shrink: 0; }
+.dialog .save:hover { background-image: linear-gradient(rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.06)); }
+.dialog .cancel { margin-top: 0.4em; height: 2.6em; border-radius: 1.3em; display: flex; align-items: center;
+                  justify-content: center; background: transparent; border: none; color: var(--text);
+                  font-family: "Inter SemiBold", sans-serif; font-size: 1em; flex-shrink: 0; }
+.dialog .cancel:hover { background-image: linear-gradient(rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.06)); }

@@ -1,20 +1,16 @@
 package com.nachtraben.soundstage.network;
 
 import com.nachtraben.soundstage.SoundstageInit;
+import dev.armadeus.armalib.platform.network.Payload;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.NotNull;
 
 public class MediaBrowseRequestC2SPacket implements CustomPacketPayload {
-    public static final ResourceLocation ID =
-            ResourceLocation.fromNamespaceAndPath(SoundstageInit.MODID, "media_browse_request_c2s");
-    public static final Type<MediaBrowseRequestC2SPacket> TYPE = new Type<>(ID);
-    public static final StreamCodec<FriendlyByteBuf, MediaBrowseRequestC2SPacket> STREAM_CODEC = StreamCodec.ofMember(
-            MediaBrowseRequestC2SPacket::write, MediaBrowseRequestC2SPacket::new
-    );
+    public static final Payload<FriendlyByteBuf, MediaBrowseRequestC2SPacket> PAYLOAD =
+            Payload.of(SoundstageInit.MODID, "media_browse_request_c2s",
+                    MediaBrowseRequestC2SPacket::write, MediaBrowseRequestC2SPacket::new);
 
     public final BlockPos pos;
 
@@ -32,6 +28,6 @@ public class MediaBrowseRequestC2SPacket implements CustomPacketPayload {
 
     @Override
     public @NotNull Type<? extends CustomPacketPayload> type() {
-        return TYPE;
+        return PAYLOAD.type();
     }
 }

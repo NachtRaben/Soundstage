@@ -1,0 +1,20 @@
+{
+  "unlock": "minecraft:note_block",
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "P": "#minecraft:planks",
+    "N": "minecraft:note_block",
+    "G": "minecraft:gold_ingot",
+    "W": "#minecraft:wool"
+  },
+  "pattern": [
+    "PPP",
+    "GNG",
+    "PWP"
+  ],
+  "result": {
+    "count": 1,
+    "id": "soundstage:studio_monitor"
+  }
+}

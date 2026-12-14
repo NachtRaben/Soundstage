@@ -9,6 +9,8 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 
+import static com.nachtraben.soundstage.client.render.CabinetRenderer.at;
+
 final class RemoteRenderer {
     private RemoteRenderer() {}
 
@@ -74,7 +76,6 @@ final class RemoteRenderer {
         }
     }
 
-    private static final int FULL_BRIGHT = 0x00F000F0;
     private static final int CAP_SIDE_PRESSED_RGB = 0x5E6368;
     private static final int CAP_TOP_PRESSED_RGB = 0x9A9FA4;
     private static final int LED_LIT_RGB = 0x6CFF7A;
@@ -121,12 +122,12 @@ final class RemoteRenderer {
                 if (!panel.latched(key)) continue;
                 float cx = keyCenterX(key), cz = KEY_Z0 + 0.13f, y = PLATE + KEY_IN_H + 0.01f, r = 0.32f;
                 facingUp(pose, c, cx - r, cz - r * 0.7f, cx + r, cz + r * 0.7f, y, 0x4C, 0xC8, 0x58,
-                        FULL_BRIGHT, overlay);
+                        RenderLight.FULL_BRIGHT, overlay);
             }
             if (panel.signal()) {
                 float r = 0.5f;
                 facingUp(pose, c, LAMP_X - r, LAMP_Z - r, LAMP_X + r, LAMP_Z + r, PLATE + LAMP_H + 0.01f,
-                        0xE0, 0x90, 0x30, FULL_BRIGHT, overlay);
+                        0xE0, 0x90, 0x30, RenderLight.FULL_BRIGHT, overlay);
             }
         });
     }
@@ -168,14 +169,13 @@ final class RemoteRenderer {
         });
     }
 
-    static void iconClearTrim(SpeakerFinish finish, GeometrySink sink, int light, int overlay) {
-        CabinetRenderer.renderClearBoxPanes(finish, ICON_LEFT, ICON_BOTTOM, ICON_LENS_BACK, ICON_IN0, ICON_TOP,
-                ICON_PLATE_END, ICON_EDGE, false, sink, light, overlay);
-        CabinetRenderer.renderClearBoxPanes(finish, ICON_IN1, ICON_BOTTOM, ICON_LENS_BACK, ICON_RIGHT, ICON_TOP,
-                ICON_PLATE_END, ICON_EDGE, false, sink, light, overlay);
-        CabinetRenderer.renderClearBoxPanes(finish, ICON_LEFT, ICON_BOTTOM, ICON_PLATE_END, ICON_RIGHT,
-                ICON_TOP, ICON_TAIL, ICON_EDGE, true, sink, light, overlay);
-    }
+    static final CabinetRenderer.ClearShell ICON_CLEAR_SHELL = shells(
+            new CabinetRenderer.BoxShell(ICON_LEFT, ICON_BOTTOM, ICON_LENS_BACK, ICON_IN0, ICON_TOP, ICON_PLATE_END,
+                    ICON_EDGE, false),
+            new CabinetRenderer.BoxShell(ICON_IN1, ICON_BOTTOM, ICON_LENS_BACK, ICON_RIGHT, ICON_TOP, ICON_PLATE_END,
+                    ICON_EDGE, false),
+            new CabinetRenderer.BoxShell(ICON_LEFT, ICON_BOTTOM, ICON_PLATE_END, ICON_RIGHT, ICON_TOP, ICON_TAIL,
+                    ICON_EDGE, true));
 
     private static void iconTrim(SpeakerFinish finish, GeometrySink sink, int light, int overlay) {
         CabinetRenderer.renderWoodBox(finish, ICON_LEFT, ICON_BOTTOM, ICON_LENS_BACK, ICON_IN0, ICON_TOP,
@@ -245,13 +245,15 @@ final class RemoteRenderer {
         discUp(pose, c, cx, ICON_DPAD_Z, ICON_SELECT_R, ICON_PLATE + 0.16f, CAP_TOP_RGB, light, overlay);
     }
 
-    static void clearTrim(SpeakerFinish finish, GeometrySink sink, int light, int overlay) {
-        CabinetRenderer.renderClearBoxPanes(finish, LEFT, BOTTOM, CHEEK_FRONT, IN0, CHEEK_TOP, PLATE_END,
-                CLEAR_EDGE, false, sink, light, overlay);
-        CabinetRenderer.renderClearBoxPanes(finish, IN1, BOTTOM, CHEEK_FRONT, RIGHT, CHEEK_TOP, PLATE_END,
-                CLEAR_EDGE, false, sink, light, overlay);
-        CabinetRenderer.renderClearBoxPanes(finish, LEFT, BOTTOM, PLATE_END, RIGHT, CHEEK_TOP, TAIL, CLEAR_EDGE, true,
-                sink, light, overlay);
+    static final CabinetRenderer.ClearShell CLEAR_SHELL = shells(
+            new CabinetRenderer.BoxShell(LEFT, BOTTOM, CHEEK_FRONT, IN0, CHEEK_TOP, PLATE_END, CLEAR_EDGE, false),
+            new CabinetRenderer.BoxShell(IN1, BOTTOM, CHEEK_FRONT, RIGHT, CHEEK_TOP, PLATE_END, CLEAR_EDGE, false),
+            new CabinetRenderer.BoxShell(LEFT, BOTTOM, PLATE_END, RIGHT, CHEEK_TOP, TAIL, CLEAR_EDGE, true));
+
+    private static CabinetRenderer.ClearShell shells(CabinetRenderer.ClearShell... parts) {
+        return (pose, c, rgb, alpha, light, overlay) -> {
+            for (CabinetRenderer.ClearShell part : parts) part.panes(pose, c, rgb, alpha, light, overlay);
+        };
     }
 
     private static void innerWalls(PoseStack.Pose pose, VertexConsumer c, int light, int overlay) {
@@ -340,7 +342,7 @@ final class RemoteRenderer {
     }
 
     private static void lamp(PoseStack.Pose pose, VertexConsumer c, boolean lit, int light, int overlay) {
-        int lensLight = lit ? FULL_BRIGHT : light;
+        int lensLight = lit ? RenderLight.FULL_BRIGHT : light;
         discUp(pose, c, LAMP_X, LAMP_Z, LAMP_RING, PLATE + 0.002f, LAMP_RING_RGB, light, overlay);
         shell(pose, c, LAMP_X, LAMP_Z, LAMP_R, PLATE, PLATE + LAMP_H, LAMP_SHELL_RGB, light, overlay);
         discUp(pose, c, LAMP_X, LAMP_Z, LAMP_R, PLATE + LAMP_H, lit ? LAMP_LIT_RGB : LAMP_LENS_RGB, lensLight, overlay);
@@ -358,7 +360,7 @@ final class RemoteRenderer {
         quadUp(pose, c, x0 + BEVEL, KEY_Z0 + BEVEL, x1 - BEVEL, KEY_Z1 - BEVEL, top + 0.001f,
                 latched ? CAP_TOP_PRESSED_RGB : CAP_TOP_RGB, light, overlay);
         quadUp(pose, c, cx - 0.1f, KEY_Z0 + 0.09f, cx + 0.1f, KEY_Z0 + 0.17f, top + 0.002f,
-                latched ? LED_LIT_RGB : LED_RGB, latched ? FULL_BRIGHT : light, overlay);
+                latched ? LED_LIT_RGB : LED_RGB, latched ? RenderLight.FULL_BRIGHT : light, overlay);
         legend(pose, c, index, cx, KEY_Z0 + 0.5f, top + 0.003f, light, overlay);
     }
 
@@ -611,9 +613,5 @@ final class RemoteRenderer {
         *///?} else {
         return s.getV(fraction);
         //?}
-    }
-
-    private static float at(float units) {
-        return CabinetRenderer.at(units);
     }
 }

@@ -1,26 +1,24 @@
 package com.nachtraben.soundstage.network;
 
 import com.nachtraben.soundstage.SoundstageInit;
+import dev.armadeus.armalib.platform.network.Bounded;
+import dev.armadeus.armalib.platform.network.Payload;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.NotNull;
 
 public class QueueOpC2SPacket implements CustomPacketPayload {
-    public static final ResourceLocation ID =
-            ResourceLocation.fromNamespaceAndPath(SoundstageInit.MODID, "queue_op_c2s");
-    public static final Type<QueueOpC2SPacket> TYPE = new Type<>(ID);
-    public static final StreamCodec<FriendlyByteBuf, QueueOpC2SPacket> STREAM_CODEC = StreamCodec.ofMember(
-            QueueOpC2SPacket::write, QueueOpC2SPacket::new
-    );
+    public static final Payload<FriendlyByteBuf, QueueOpC2SPacket> PAYLOAD =
+            Payload.of(SoundstageInit.MODID, "queue_op_c2s", QueueOpC2SPacket::write, QueueOpC2SPacket::new);
 
     public enum Action {
         MOVE,
         REMOVE,
         CLEAR,
-        PLAY_NOW
+        PLAY_NOW,
+        // entryId names the change to take back, as the page's notice gave it.
+        UNDO
     }
 
     public final BlockPos pos;
@@ -37,7 +35,7 @@ public class QueueOpC2SPacket implements CustomPacketPayload {
 
     public QueueOpC2SPacket(FriendlyByteBuf buf) {
         this.pos = buf.readBlockPos();
-        this.action = buf.readEnum(Action.class);
+        this.action = Bounded.readEnum(buf, Action.class);
         this.entryId = buf.readLong();
         this.targetIndex = buf.readVarInt();
     }
@@ -51,6 +49,6 @@ public class QueueOpC2SPacket implements CustomPacketPayload {
 
     @Override
     public @NotNull Type<? extends CustomPacketPayload> type() {
-        return TYPE;
+        return PAYLOAD.type();
     }
 }

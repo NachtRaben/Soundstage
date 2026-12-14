@@ -1,0 +1,35 @@
+<div class="pg">
+<div class="you-cols">
+<div class="you-left">
+    <div class="you-id">
+        <div class="avatar you-avatar">{initials}</div>
+        <div class="col grow" style="gap: 2px">
+            <div class="you-name clip">{voteName}</div>
+            <div class="you-sub">{$t.gui.soundstage.hive.name.subtitle}</div>
+            <div class="row" style="padding-top: 6px"><div class="pill press" id="edit-name" if="!keyed"><img class="i16" src="icon:pencil"><span>{$t.gui.soundstage.hive.you.edit_name}</span></div></div>
+        </div>
+    </div>
+    <div class="tiles">
+        <div class="count grow" style="background: var(--onAir)"><img class="accent" src="icon:thumbs-up"><div class="n">{choons}</div><div class="l">{$t.gui.soundstage.hive.you.choons}</div></div>
+        <div class="count grow" style="background: var(--card)"><img class="dim2" src="icon:thumbs-down"><div class="n">{poons}</div><div class="l">{$t.gui.soundstage.hive.you.poons}</div></div>
+    </div>
+    <div class="col" if="!hasRecent">
+        <div class="label sec-you">{$t.gui.soundstage.hive.you.recently_voted}</div>
+        <div class="you-empty">{$t.gui.soundstage.hive.you.no_votes}</div>
+    </div>
+</div>
+<div class="you-right scroll" id="you-votes" if="hasRecent">
+    <div class="col">
+        <div class="label sec-you">{$t.gui.soundstage.hive.you.recently_voted}</div>
+        <div class="recent">
+            <div class="vrow" each="v in recent">
+                <div class="pic"><img class="cover" if="v.art != ''" src="{v.art}"></div>
+                <div class="col grow"><div class="t clip">{v.title}</div><div class="a clip">{v.artist}</div></div>
+                <div class="vchip choon" if="v.icon == 'icon:thumbs-up-filled'">{$t.gui.soundstage.card.station.choon}</div>
+                <div class="vchip" else>{$t.gui.soundstage.card.station.poon}</div>
+            </div>
+        </div>
+    </div>
+</div>
+</div>
+</div>

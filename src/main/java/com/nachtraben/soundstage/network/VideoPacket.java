@@ -1,25 +1,29 @@
 package com.nachtraben.soundstage.network;
 
 import com.nachtraben.soundstage.SoundstageInit;
+import com.nachtraben.soundstage.core.video.VideoStream;
+import dev.armadeus.armalib.platform.network.Bounded;
+import dev.armadeus.armalib.platform.network.Payload;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.NotNull;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 public class VideoPacket implements CustomPacketPayload {
 
-    public static final ResourceLocation ID =
-            ResourceLocation.fromNamespaceAndPath(SoundstageInit.MODID, "video");
+    public static final Payload<FriendlyByteBuf, VideoPacket> PAYLOAD = Payload.of(SoundstageInit.MODID, "video",
+            VideoPacket::write, VideoPacket::new);
 
-    public static final Type<VideoPacket> TYPE = new Type<>(ID);
-    public static final StreamCodec<RegistryFriendlyByteBuf, VideoPacket> STREAM_CODEC =
-            CustomPacketPayload.codec(VideoPacket::write, VideoPacket::new);
-
-    public static final int MAX_DATA = 1_000_000;
+    // The largest unit a client takes: a 2160p keyframe. A connection carries no packet over 2 MiB, so a unit over
+    // MAX_PACKET_DATA goes in pieces, which `frames` makes and the client puts back together.
+    public static final int MAX_DATA = 4 * 1024 * 1024;
+    public static final int MAX_PACKET_DATA = 1_000_000;
+    public static final int MAX_SIDE = 8192;
 
     private static final byte[] EMPTY = new byte[0];
 
@@ -50,6 +54,38 @@ public class VideoPacket implements CustomPacketPayload {
         return new VideoPacket(pos, Kind.START, generation, 0L, false, width, height, EMPTY);
     }
 
+    // A run of the source's own pictures: the stream's codec, bit depth and transfer ride in the data. A copy has no
+    // stream and is 8-bit SDR H.264.
+    public static VideoPacket start(BlockPos pos, int generation, int width, int height, VideoStream stream) {
+        if (stream == null) return start(pos, generation, width, height);
+        return new VideoPacket(pos, Kind.START, generation, 0L, true, width, height, stream.encode());
+    }
+
+    public VideoStream stream() {
+        return kind == Kind.START ? VideoStream.decode(data) : VideoStream.H264;
+    }
+
+    // A unit sent whole has no total; a piece of one names the unit's size and its own place in it.
+    public int fragmentTotal() {
+        return kind == Kind.FRAME ? width : 0;
+    }
+
+    public int fragmentOffset() {
+        return kind == Kind.FRAME ? height : 0;
+    }
+
+    public static List<VideoPacket> frames(BlockPos pos, int generation, long ptsMillis, boolean keyframe,
+                                           byte[] data) {
+        if (data.length <= MAX_PACKET_DATA) return List.of(frame(pos, generation, ptsMillis, keyframe, data));
+        if (data.length > MAX_DATA) throw new IllegalArgumentException("a unit of " + data.length + " bytes");
+        List<VideoPacket> pieces = new ArrayList<>((data.length + MAX_PACKET_DATA - 1) / MAX_PACKET_DATA);
+        for (int at = 0; at < data.length; at += MAX_PACKET_DATA) {
+            byte[] piece = Arrays.copyOfRange(data, at, Math.min(data.length, at + MAX_PACKET_DATA));
+            pieces.add(new VideoPacket(pos, Kind.FRAME, generation, ptsMillis, keyframe, data.length, at, piece));
+        }
+        return pieces;
+    }
+
     public static VideoPacket frame(BlockPos pos, int generation, long ptsMillis, boolean keyframe, byte[] data) {
         return new VideoPacket(pos, Kind.FRAME, generation, ptsMillis, keyframe, 0, 0, data);
     }
@@ -64,18 +100,32 @@ public class VideoPacket implements CustomPacketPayload {
 
     public VideoPacket(FriendlyByteBuf buf) {
         this.receiverPos = buf.readBlockPos();
-        int ordinal = buf.readByte();
-        Kind[] kinds = Kind.values();
-        if (ordinal < 0 || ordinal >= kinds.length) {
-            throw new DecoderException("Unknown VideoPacket.Kind ordinal " + ordinal);
-        }
-        this.kind = kinds[ordinal];
+        this.kind = Bounded.of(buf.readByte(), Kind.class);
         this.generation = buf.readInt();
         this.millis = buf.readLong();
         this.flag = buf.readBoolean();
         this.width = buf.readInt();
         this.height = buf.readInt();
         this.data = buf.readByteArray(MAX_DATA);
+        check();
+    }
+
+    private void check() {
+        if (kind == Kind.START) {
+            if (width < 0 || width > MAX_SIDE || height < 0 || height > MAX_SIDE) {
+                throw new DecoderException("A picture of " + width + "x" + height);
+            }
+            try {
+                VideoStream.decode(data);
+            } catch (IllegalArgumentException e) {
+                throw new DecoderException("A stream that cannot be read: " + e.getMessage());
+            }
+        } else if (kind == Kind.FRAME && width != 0) {
+            if (width < 0 || width > MAX_DATA || height < 0 || (long) height + data.length > width) {
+                throw new DecoderException("A piece of " + data.length + " bytes at " + height + " of a unit of "
+                        + width);
+            }
+        }
     }
 
     public void write(FriendlyByteBuf buf) {
@@ -91,6 +141,6 @@ public class VideoPacket implements CustomPacketPayload {
 
     @Override
     public @NotNull Type<? extends CustomPacketPayload> type() {
-        return TYPE;
+        return PAYLOAD.type();
     }
 }

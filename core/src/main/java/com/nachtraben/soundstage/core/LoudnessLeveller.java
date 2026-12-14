@@ -58,10 +58,6 @@ public final class LoudnessLeveller {
         return gains;
     }
 
-    public static double steadyGainDb(double rmsDb) {
-        return targetGainDb(Math.pow(10, rmsDb / 10));
-    }
-
     static double targetGainDb(double meanSquare) {
         double levelDb = 10 * Math.log10(Math.max(meanSquare, 1e-12));
         double over = Math.max(0.0, levelDb - THRESHOLD_DB);

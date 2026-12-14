@@ -53,20 +53,40 @@ public final class DisplayLayout {
     }
 
     public static DisplayLayout of(Set<Long> cells, long start, int cap) {
+        return of(cells, start, cap, false);
+    }
+
+    // `cut` says the caller left out screens beyond its search. A wall wider or taller than `cap` is split on a grid of
+    // `cap` fixed in the world, so every block of a part finds the same part whichever block it starts from.
+    public static DisplayLayout of(Set<Long> cells, long start, int cap, boolean cut) {
         if (!cells.contains(start)) {
             throw new IllegalArgumentException("start must be one of cells");
         }
-        int startAbsCol = unpackCol(start);
-        int startAbsRow = unpackRow(start);
+        Set<Long> members = flood(cells, start, cap, false);
+        if (cut || span(members, true) > cap || span(members, false) > cap) members = flood(cells, start, cap, true);
+        int minCol = Integer.MAX_VALUE, maxCol = Integer.MIN_VALUE;
+        int minRow = Integer.MAX_VALUE, maxRow = Integer.MIN_VALUE;
+        for (long cell : members) {
+            minCol = Math.min(minCol, unpackCol(cell));
+            maxCol = Math.max(maxCol, unpackCol(cell));
+            minRow = Math.min(minRow, unpackRow(cell));
+            maxRow = Math.max(maxRow, unpackRow(cell));
+        }
+        Set<Long> localCells = new HashSet<>(members.size());
+        for (long cell : members) {
+            localCells.add(pack(unpackCol(cell) - minCol, unpackRow(cell) - minRow));
+        }
+        return new DisplayLayout(minCol, minRow, maxCol - minCol + 1, maxRow - minRow + 1,
+                unpackCol(start) - minCol, unpackRow(start) - minRow, localCells);
+    }
 
+    private static Set<Long> flood(Set<Long> cells, long start, int cap, boolean tiled) {
+        int tileCol = Math.floorDiv(unpackCol(start), cap);
+        int tileRow = Math.floorDiv(unpackRow(start), cap);
         Set<Long> visited = new HashSet<>();
         visited.add(start);
         Deque<Long> frontier = new ArrayDeque<>();
         frontier.add(start);
-
-        int minCol = startAbsCol, maxCol = startAbsCol;
-        int minRow = startAbsRow, maxRow = startAbsRow;
-
         while (!frontier.isEmpty()) {
             long current = frontier.poll();
             int col = unpackCol(current);
@@ -76,33 +96,26 @@ public final class DisplayLayout {
                     pack(col, row + 1), pack(col, row - 1),
             };
             for (long neighbour : neighbours) {
-                if (visited.contains(neighbour) || !cells.contains(neighbour)) {
-                    continue;
-                }
-                int nCol = unpackCol(neighbour);
-                int nRow = unpackRow(neighbour);
-                int newMinCol = Math.min(minCol, nCol);
-                int newMaxCol = Math.max(maxCol, nCol);
-                int newMinRow = Math.min(minRow, nRow);
-                int newMaxRow = Math.max(maxRow, nRow);
-                if (newMaxCol - newMinCol + 1 > cap || newMaxRow - newMinRow + 1 > cap) {
+                if (visited.contains(neighbour) || !cells.contains(neighbour)) continue;
+                if (tiled && (Math.floorDiv(unpackCol(neighbour), cap) != tileCol
+                        || Math.floorDiv(unpackRow(neighbour), cap) != tileRow)) {
                     continue;
                 }
                 visited.add(neighbour);
-                minCol = newMinCol;
-                maxCol = newMaxCol;
-                minRow = newMinRow;
-                maxRow = newMaxRow;
                 frontier.add(neighbour);
             }
         }
+        return visited;
+    }
 
-        Set<Long> localCells = new HashSet<>(visited.size());
-        for (long cell : visited) {
-            localCells.add(pack(unpackCol(cell) - minCol, unpackRow(cell) - minRow));
+    private static int span(Set<Long> members, boolean columns) {
+        int min = Integer.MAX_VALUE, max = Integer.MIN_VALUE;
+        for (long cell : members) {
+            int at = columns ? unpackCol(cell) : unpackRow(cell);
+            min = Math.min(min, at);
+            max = Math.max(max, at);
         }
-        return new DisplayLayout(minCol, minRow, maxCol - minCol + 1, maxRow - minRow + 1,
-                startAbsCol - minCol, startAbsRow - minRow, localCells);
+        return max - min + 1;
     }
 
     public int minCol() { return minCol; }
@@ -118,6 +131,7 @@ public final class DisplayLayout {
         return localCells.contains(pack(localCol, localRow));
     }
 
+    // The lowest row's leftmost screen, not local (0, 0), which may be broken out of the display.
     public int anchorCol() { return anchorCol; }
 
     public int anchorRow() { return anchorRow; }
@@ -152,13 +166,59 @@ public final class DisplayLayout {
     public record Rect(double x, double y, double width, double height) {}
 
     public record Slice(double cellX, double cellY, double cellWidth, double cellHeight,
-                        double u0, double v0, double u1, double v1) {}
+                        double u0, double v0, double u1, double v1) {
+
+        // Reaching up to margin further on each side, within its cell, with its texture coordinates carried on.
+        public Slice widened(double margin) {
+            double left = Math.max(0.0, cellX - margin);
+            double right = Math.min(1.0, cellX + cellWidth + margin);
+            double bottom = Math.max(0.0, cellY - margin);
+            double top = Math.min(1.0, cellY + cellHeight + margin);
+            double uPer = (u1 - u0) / cellWidth;
+            double vPer = (v1 - v0) / cellHeight;
+            return new Slice(left, bottom, right - left, top - bottom,
+                    u0 + (left - cellX) * uPer, v1 - (top - cellY) * vPer,
+                    u0 + (right - cellX) * uPer, v1 - (bottom - cellY) * vPer);
+        }
+    }
+
+    // Where a picture is drawn on a display, in cells from its bottom-left, written as x, y, width and height: Fit
+    // inside the space above a docked soundbar's band, Fill covering that space and cropped by it.
+    public static void pictureArea(int videoW, int videoH, int displayW, int displayH, boolean fill, double band,
+                                   double[] out) {
+        double usable = Math.max(0.25, displayH - band);
+        double scale = fill ? Math.max(displayW / (double) videoW, usable / videoH)
+                : Math.min(displayW / (double) videoW, usable / videoH);
+        out[2] = videoW * scale;
+        out[3] = videoH * scale;
+        out[0] = (displayW - out[2]) / 2.0;
+        out[1] = (usable - out[3]) / 2.0 + band;
+    }
+
+    public static Rect pictureArea(int videoW, int videoH, int displayW, int displayH, boolean fill, double band) {
+        double[] area = new double[4];
+        pictureArea(videoW, videoH, displayW, displayH, fill, band, area);
+        return new Rect(area[0], area[1], area[2], area[3]);
+    }
 
     public static Rect fit(int videoW, int videoH, double displayW, double displayH) {
         double scale = Math.min(displayW / videoW, displayH / videoH);
         double width = videoW * scale;
         double height = videoH * scale;
         return new Rect((displayW - width) / 2.0, (displayH - height) / 2.0, width, height);
+    }
+
+    // The part of a picture a viewer sees: inside the display, less an inset such as the bezel along its outer edges.
+    public static Rect visible(Rect picture, double displayW, double displayH, double inset) {
+        return visible(picture, displayW, displayH, inset, inset);
+    }
+
+    public static Rect visible(Rect picture, double displayW, double displayH, double inset, double bottomInset) {
+        double left = Math.max(picture.x(), inset);
+        double bottom = Math.max(picture.y(), bottomInset);
+        double right = Math.min(picture.x() + picture.width(), displayW - inset);
+        double top = Math.min(picture.y() + picture.height(), displayH - inset);
+        return new Rect(left, bottom, right - left, top - bottom);
     }
 
     public static Rect fill(int videoW, int videoH, double displayW, double displayH) {

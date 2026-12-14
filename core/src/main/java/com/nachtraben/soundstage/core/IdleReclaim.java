@@ -12,8 +12,9 @@ public final class IdleReclaim {
         RECLAIM
     }
 
-    public static Decision decide(boolean hasTrack, boolean paused, long idleSinceMillis, long now) {
-        if (hasTrack && !paused) {
+    // A receiver someone has open is in use, paused or not: its page still shows and changes its queue.
+    public static Decision decide(boolean hasTrack, boolean paused, boolean viewed, long idleSinceMillis, long now) {
+        if (hasTrack && !paused || viewed) {
             return Decision.ACTIVE;
         }
         long idleFor = now - idleSinceMillis;

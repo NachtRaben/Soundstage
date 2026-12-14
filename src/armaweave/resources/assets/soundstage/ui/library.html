@@ -1,0 +1,76 @@
+<html><head><meta charset="utf-8"></head><body>
+<p class="dim page" if="!library">{$t.gui.soundstage.browse.loading}</p>
+<template if="library">
+<div class="page library">
+    <div class="lib-tabs">
+        <button class="chip-button" each="t in library.tabs" key="{t.name}" class:active="t.active"
+                        title="{t.description}" onclick="library.tab(t.name)"><img if="t.icon" class="tab-icon" src="{t.icon}" alt="">{t.all ? $t('gui.soundstage.page.browse.all') : t.name}</button>
+    </div>
+    <form class="toolbar" onsubmit="library.submit">
+        <input type="search" placeholder="{library.sourceName ? $t('gui.soundstage.page.browse.search_named', library.sourceName) : $t('gui.soundstage.page.browse.search_every')}" value="{library.query}"
+                      oninput="library.typed($value)" aria-label="{$t.gui.soundstage.browse.search}">
+        <button class="icon" if="library.query" onclick="library.clearSearch" title="{$t.gui.soundstage.page.browse.clear_search}" aria-label="{$t.gui.soundstage.page.browse.clear_search}">
+            <img src="icon:close" alt=""></button>
+        <label class="check" if="library.deepOffered">
+            <input type="checkbox" checked="{library.deep}" onchange="library.deep($value)">{$t.gui.soundstage.page.browse.include_subfolders}</label>
+        <span class="dim" if="library.searchingWholeSource">{$t('gui.soundstage.page.browse.searching_all', library.sourceName)}</span>
+        <span class="grow"></span>
+        <span class="dim">{$t(library.count.key, library.count.shown, library.count.total)}</span>
+    </form>
+    <div class="crumbs" if="library.crumbs.size > 1">
+        <button class="icon" if="library.crumbs.size > 1" onclick="library.back" title="{$t.gui.soundstage.browse.back}" aria-label="{$t.gui.soundstage.browse.back}">
+            <img src="icon:left" alt=""></button>
+        <template each="c, i in library.crumbs">
+            <span class="dim" if="i > 0">&#8250;</span>
+            <button class="link" class:here="i == library.crumbs.size - 1" onclick="library.crumb(c.depth)">{c.depth < 0 ? $t('gui.soundstage.page.browse.all') : c.title}</button>
+        </template>
+    </div>
+    <div class="browse">
+        <div class="entries">
+            <div class="entry" each="r in library.shown" key="{r.sourceName}/{r.entry.id}/{r.index}" virtual="20"
+                      class:active="library.selectedIndex == r.index" onclick="library.open(r.index)" ondblclick="library.activate(r.index)"
+                      oncontextmenu="library.menu(r.index)"
+                      title="{r.folder ? $t('gui.soundstage.page.browse.open') : $t('gui.soundstage.page.browse.row_hint_play')}">
+                <span class="entry-art" class:placeholder="!r.art || r.library">
+                    <img if="r.library && r.art" class="lib-icon" src="{r.art}" alt="">
+                    <img if="r.art && !r.library" class="art-fit" src="{r.art}" alt="">
+                    <img if="!r.art" src="{r.folder ? 'icon:folder' : 'icon:music'}" alt="">
+                    <span class="folder-badge" if="r.folder && r.art && !r.library"><img src="icon:folder" alt=""></span>
+                </span>
+                <div class="entry-text">
+                    <div class="entry-title">{r.title}</div>
+                    <div class="dim entry-sub" if="r.line || r.library">{r.library ? (r.notice || r.about || $t('gui.soundstage.page.browse.library')) : r.line}</div>
+                </div>
+                <span class="dim">{r.length}</span>
+                <button class="icon" if="!r.folder" onclick="library.playAt(r.index)" title="{$t.gui.soundstage.receiver.play_now}"
+                                aria-label="{$t('gui.soundstage.page.browse.play_named', r.title)}"><img src="icon:play" alt=""></button>
+                <button class="icon act" class:on="r.queued" if="!r.folder && r.queues" onclick="library.enqueue(r.index)"
+                                title="{r.queued ? $t.gui.soundstage.page.results.queued : $t.gui.soundstage.page.browse.add_to_queue}"
+                                aria-label="{$t('gui.soundstage.page.browse.add_named', r.title)}">
+                    <img if="!r.queued" src="icon:plus" alt=""><img if="r.queued" src="icon:check" alt=""></button>
+                <img if="r.folder" class="chevron" src="icon:right" alt="">
+            </div>
+            <p class="dim empty" if="library.error">{$t.armaweave.browser.no_answer(library.errorSource, library.error)}</p>
+            <p class="dim empty" if="folderProblem">{folderProblem}</p>
+            <p class="dim empty" if="!library.shown && !library.loading && !library.error && !folderProblem">{$t.gui.soundstage.page.browse.nothing_found}</p>
+            <p class="dim empty" if="folderHint">{folderHint}</p>
+            <button class="pill more" if="library.more" onclick="library.more">{$t.gui.soundstage.page.browse.load_more}</button>
+        </div>
+        <aside class="details tile" if="library.selected">
+            <img if="library.selected.art" class="details-art art-fit" src="{library.selected.art}" alt="">
+            <span if="!library.selected.art" class="details-art art placeholder"><img src="{library.selected.folder ? 'icon:folder' : 'icon:music'}" alt=""></span>
+            <div class="name">{library.selected.title}</div>
+            <div class="dim" if="library.selected.subtitle">{library.selected.subtitle}</div>
+            <div class="dim">{library.selected.sourceName}<template if="library.selected.length"> &#183; {library.selected.length}</template></div>
+            <p class="muted description" if="library.selected.entry.description">{library.selected.entry.description}</p>
+            <div class="details-actions">
+                <button class="primary" onclick="library.playNow">{$t.gui.soundstage.receiver.play_now}</button>
+                <button onclick="library.playNext" if="library.selected.queues">{$t.gui.soundstage.page.browse.play_next}</button>
+                <button onclick="library.addSelected" if="library.selected.queues">{$t.gui.soundstage.page.browse.add_to_queue}</button>
+            </div>
+        </aside>
+    </div>
+</div>
+
+</template>
+</body></html>

@@ -1,0 +1,12 @@
+body { margin: 0; background: transparent; }
+.page { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; display: flex; flex-direction: column;
+    justify-content: flex-end; align-items: center; background: transparent; }
+.cap { display: flex; flex-direction: column; align-items: center; }
+.clip { display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+.body { flex: none; display: flex; flex-direction: column; align-items: center; }
+.line { position: relative; text-align: center; overflow-wrap: break-word; }
+.boxes { position: absolute; left: 50%; top: 0; bottom: 0; overflow: hidden; color: transparent; text-align: center;
+    overflow-wrap: break-word; }
+.edge { position: absolute; left: 50%; text-align: center; overflow-wrap: break-word; }
+.text { position: relative; }
+.seg { box-decoration-break: clone; }

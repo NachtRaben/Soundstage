@@ -1,0 +1,8 @@
+body { margin: 0; }
+.card { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; }
+.pic { position: absolute; object-fit: cover; }
+.box { position: absolute; }
+.text { position: absolute; display: flex; flex-direction: column; font-family: "Noto Sans", sans-serif; }
+.item { flex: none; }
+.dot { flex: none; border-radius: 50%; }
+.tail { flex: none; white-space: pre; }

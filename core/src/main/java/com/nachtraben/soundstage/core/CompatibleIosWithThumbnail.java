@@ -136,8 +136,13 @@ final class CompatibleIosWithThumbnail extends IosWithThumbnail implements Youtu
                     String candidate = source.get("url").text();
                     if (candidate != null) thumbnail = candidate;
                 }
-                entries.add(new SearchEntry(videoId, title, author,
-                        DataFormatTools.durationTextToMillis(durationText), thumbnail));
+                long duration;
+                try {
+                    duration = DataFormatTools.durationTextToMillis(durationText);
+                } catch (NumberFormatException live) {
+                    continue;
+                }
+                entries.add(new SearchEntry(videoId, title, author, duration, thumbnail));
             }
         }
         return entries;

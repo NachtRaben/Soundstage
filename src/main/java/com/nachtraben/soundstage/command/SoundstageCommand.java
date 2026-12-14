@@ -1,159 +1,196 @@
 package com.nachtraben.soundstage.command;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.nachtraben.soundstage.audio.AudioManager;
-import com.nachtraben.soundstage.config.SoundstageConfig;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.nachtraben.soundstage.addon.Addons;
+import com.nachtraben.soundstage.api.Side;
+import com.nachtraben.soundstage.audio.ServerTuning;
+import com.nachtraben.soundstage.audio.YoutubeAccount;
+import com.nachtraben.soundstage.audio.media.MediaBrowseRequests;
+import com.nachtraben.soundstage.audio.media.PanelStats;
+import com.nachtraben.soundstage.audio.video.VideoRelay;
+import com.nachtraben.soundstage.core.PlayerText;
+import com.nachtraben.soundstage.core.video.NoPictureReason;
+import com.nachtraben.soundstage.core.video.Passthrough;
+import com.nachtraben.soundstage.core.video.VideoStatusLines;
+import com.nachtraben.soundstage.core.video.backend.ServerVideoStats;
 import com.nachtraben.soundstage.network.OAuthRequestS2CPacket;
-import com.nachtraben.soundstage.util.Players;
-import com.sedmelluq.discord.lavaplayer.tools.JsonBrowser;
-import dev.armadeus.armalib.lavaplayer.shadow.org.apache.http.client.methods.CloseableHttpResponse;
-import dev.armadeus.armalib.lavaplayer.shadow.org.apache.http.client.methods.HttpPost;
-import dev.armadeus.armalib.lavaplayer.shadow.org.apache.http.entity.ContentType;
-import dev.armadeus.armalib.lavaplayer.shadow.org.apache.http.entity.StringEntity;
-import dev.armadeus.armalib.lavaplayer.shadow.org.apache.http.impl.client.CloseableHttpClient;
-import dev.armadeus.armalib.lavaplayer.shadow.org.apache.http.impl.client.HttpClients;
+import com.nachtraben.soundstage.network.ServerSettingsRows;
+import com.nachtraben.soundstage.util.PlayerMessage;
 import dev.armadeus.armalib.platform.Operators;
 import dev.armadeus.armalib.platform.network.Network;
-import dev.lavalink.youtube.http.YoutubeOauth2Handler;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.HoverEvent;
-import net.minecraft.network.chat.Style;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Consumer;
 
 public class SoundstageCommand {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher, CommandBuildContext context,
             Commands.CommandSelection selection) {
-        dispatcher.register(Commands.literal("soundstage")
-            .requires(Operators.requirement())
+        // Soundstage's own commands are the operators'; an add-on's command states its own level.
+        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("soundstage")
+            .requires(source -> Operators.requirement().test(source) || AddonCommands.anyAllowed(source))
             .then(Commands.literal("oauth")
+                .requires(Operators.requirement())
                 .executes(ctx -> {
-                    CommandSourceStack source = ctx.getSource();
-                    ServerPlayer player = source.getPlayer();
-                    if (player != null) {
-                        triggerOAuthFlow(player, true);
-                    } else {
-                        source.sendSystemMessage(Component.literal("This command must be run by a player."));
-                    }
+                    triggerOAuthFlow(ctx.getSource());
                     return 1;
                 })
             )
-        );
+            .then(Commands.literal("status")
+                .requires(Operators.requirement())
+                .executes(ctx -> {
+                    status(ctx.getSource());
+                    return 1;
+                })
+            )
+            .then(Commands.literal("reload")
+                .requires(Operators.requirement())
+                .executes(ctx -> {
+                    reload(ctx.getSource());
+                    return 1;
+                })
+            )
+            .then(Commands.literal("tuning")
+                .requires(Operators.requirement())
+                .executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayer();
+                    if (player != null) ServerTuning.open(player);
+                    return player != null ? 1 : 0;
+                })
+            );
+        AddonCommands.addTo(root);
+        dispatcher.register(root);
     }
 
-    public static void triggerOAuthFlow(ServerPlayer player, boolean isCommand) {
-        if (isCommand) {
-            player.sendSystemMessage(Component.literal("Initiating YouTube OAuth flow..."));
-        }
+    public static void status(CommandSourceStack source) {
+        for (PlayerText line : videoStatus()) source.sendSystemMessage(PlayerMessage.of(line));
+    }
 
-        Thread oauthThread = new Thread(() -> {
-            try {
-                var youtube = AudioManager.get().getYoutubeSource();
-                if (youtube == null) {
-                    player.sendSystemMessage(Component.literal(
-                            "YouTube is disabled in this server's Soundstage config, so there is nothing to "
-                                    + "sign in to."));
-                    return;
-                }
-                YoutubeOauth2Handler handler = youtube.getOauth2Handler();
+    public static List<PlayerText> videoStatus() {
+        return VideoStatusLines.lines(statusReceivers());
+    }
 
-                JsonBrowser response = handler.fetchDeviceCode();
-                String verificationUrl = response.get("verification_url").text();
-                String userCode = response.get("user_code").text();
-                String deviceCode = response.get("device_code").text();
-                long interval = response.get("interval").asLong(0) * 1000;
-                if (interval == 0) interval = 5000;
+    public static List<VideoStatusLines.Card> videoCards() {
+        return VideoStatusLines.cards(statusReceivers());
+    }
 
-                if (Players.level(player).getServer().isSingleplayer()) {
-                    Network.sendToPlayer(player, new OAuthRequestS2CPacket(verificationUrl, userCode));
-                } else {
-                    //? if >=1.21.11 {
-                    /*ClickEvent open;
-                    try {
-                        open = new ClickEvent.OpenUrl(java.net.URI.create(verificationUrl));
-                    } catch (IllegalArgumentException malformed) {
-                        open = null;
-                    }
-                    ClickEvent copy = new ClickEvent.CopyToClipboard(userCode);
-                    HoverEvent hint = new HoverEvent.ShowText(Component.literal("Click to copy"));
-                    *///?} else {
-                    ClickEvent open = new ClickEvent(ClickEvent.Action.OPEN_URL, verificationUrl);
-                    ClickEvent copy = new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, userCode);
-                    HoverEvent hint = new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Click to copy"));
-                    //?}
-                    Component message = Component.literal("YouTube OAuth: Please go to ")
-                        .append(Component.literal(verificationUrl)
-                            .withStyle(Style.EMPTY.withColor(0x00AFFF).withClickEvent(open)))
-                        .append(Component.literal(" and enter code "))
-                        .append(Component.literal(userCode)
-                            .withStyle(Style.EMPTY.withColor(0xFFD700).withClickEvent(copy).withHoverEvent(hint)));
-
-                    player.sendSystemMessage(message);
-                }
-
-                while (true) {
-                    try {
-                        JsonBrowser tokenResponse = fetchRefreshTokenRaw(deviceCode);
-                        if (!tokenResponse.get("error").isNull()) {
-                            String error = tokenResponse.get("error").text();
-                            if (error.equals("authorization_pending") || error.equals("slow_down")) {
-                                if (error.equals("slow_down")) interval += 5000;
-                                Thread.sleep(interval);
-                                continue;
-                            } else if (error.equals("expired_token")) {
-                                player.sendSystemMessage(
-                                        Component.literal("OAuth token expired! Run the command again."));
-                                break;
-                            } else if (error.equals("access_denied")) {
-                                player.sendSystemMessage(Component.literal("OAuth access denied."));
-                                break;
-                            } else {
-                                player.sendSystemMessage(Component.literal("Unhandled OAuth error: " + error));
-                                break;
-                            }
-                        }
-
-                        String refreshToken = tokenResponse.get("refresh_token").text();
-                        SoundstageConfig.setOauthRefreshToken(refreshToken);
-                        AudioManager.get().getYoutubeSource().useOauth2(refreshToken, true);
-                        player.sendSystemMessage(Component.literal("Successfully authenticated YouTube OAuth!"));
-                        break;
-                    } catch (Exception e) {
-                        LoggerFactory.getLogger("Soundstage").warn("OAuth polling failed", e);
-                        player.sendSystemMessage(Component.literal(
-                                "OAuth polling failed: " + e.getMessage() + ". Run the command again."));
-                        break;
-                    }
-                }
-            } catch (Exception e) {
-                player.sendSystemMessage(Component.literal("Failed to initiate OAuth: " + e.getMessage()));
+    private static List<VideoStatusLines.Receiver> statusReceivers() {
+        Map<Object, PanelStats.ReceiverPicture> rows = PanelStats.picturesByReceiver();
+        List<VideoStatusLines.Receiver> receivers = new ArrayList<>();
+        for (VideoRelay relay : VideoRelay.live()) {
+            List<VideoStatusLines.Player> viewers = new ArrayList<>();
+            for (VideoRelay.Viewer viewer : relay.watchers()) {
+                viewers.add(new VideoStatusLines.Player(viewer.player().getUUID().toString(),
+                        viewer.player().getScoreboardName(), viewer.capabilities()));
             }
-        }, "Soundstage-OAuth-" + player.getUUID().toString());
-        oauthThread.setDaemon(true);
-        oauthThread.start();
+            receivers.add(receiver(relay, rows.get(relay), viewers));
+        }
+        return receivers;
     }
 
-    private static JsonBrowser fetchRefreshTokenRaw(String deviceCode) throws IOException {
-        String requestJson = "{" +
-            "\"client_id\":\"861556708454-d6dlm3lh05idd8npek18k6be8ba3oc68.apps.googleusercontent.com\"," +
-            "\"client_secret\":\"SboVhoG9s0rNafixCSGGKXAT\"," +
-            "\"code\":\"" + deviceCode + "\"," +
-            "\"grant_type\":\"http://oauth.net/grant_type/device/1.0\"" +
-            "}";
-
-        HttpPost request = new HttpPost("https://www.youtube.com/o/oauth2/token");
-        StringEntity body = new StringEntity(requestJson, ContentType.APPLICATION_JSON);
-        request.setEntity(body);
-
-        try (CloseableHttpClient client = HttpClients.createDefault();
-             CloseableHttpResponse response = client.execute(request)) {
-            return JsonBrowser.parse(response.getEntity().getContent());
+    // The panel's row says what the picture is doing; the relay's last decision says why it is copied.
+    private static VideoStatusLines.Receiver receiver(VideoRelay relay, PanelStats.ReceiverPicture made,
+                                                      List<VideoStatusLines.Player> viewers) {
+        String position = relay.position().toShortString();
+        ServerVideoStats.Row row = made == null ? null : made.row();
+        Passthrough.Decision decision = relay.lastDecision();
+        Passthrough.Decision passed = decision == null ? null : decision.passed();
+        String picture = decision == null ? "" : decision.picture();
+        if (row == null) {
+            if (relay.passing() && passed != null) {
+                return new VideoStatusLines.Receiver(position, VideoStatusLines.Picture.SENT, "", viewers,
+                        passed.cantShow(), passed.picture());
+            }
+            return new VideoStatusLines.Receiver(position, VideoStatusLines.Picture.NONE, "", viewers, 0, "");
         }
+        if (row.state() == ServerVideoStats.State.HELD_OUT) {
+            return new VideoStatusLines.Receiver(position, VideoStatusLines.Picture.HELD, "held", viewers, 0, "");
+        }
+        if (row.state() == ServerVideoStats.State.WAITING) {
+            return VideoStatusLines.Receiver.waiting(position, row.reason(), viewers);
+        }
+        String copied = row.width() > 0 && row.height() > 0 ? row.width() + "x" + row.height() : "";
+        String why = decision == null ? "" : decision.pass() ? Passthrough.Why.SOURCE : decision.why();
+        return switch (row.way()) {
+            case PASSED_THROUGH -> new VideoStatusLines.Receiver(position, VideoStatusLines.Picture.SENT, "", viewers,
+                    passed == null ? 0 : passed.cantShow(), passed == null ? picture : passed.picture());
+            case PROVIDER -> new VideoStatusLines.Receiver(position, VideoStatusLines.Picture.ADDON, "", viewers, 0,
+                    copied);
+            case PROCESSOR, CARD -> new VideoStatusLines.Receiver(position,
+                    row.way() == ServerVideoStats.Way.CARD ? VideoStatusLines.Picture.CARD
+                            : VideoStatusLines.Picture.PROCESSOR, why, viewers, 0,
+                    picture.isEmpty() || copied.isEmpty() ? picture + copied : picture + " \u2192 " + copied);
+            case SOUND_ONLY -> made.noPicture() == NoPictureReason.NONE
+                    ? new VideoStatusLines.Receiver(position, VideoStatusLines.Picture.NONE, "", viewers, 0, "")
+                    : new VideoStatusLines.Receiver(position, VideoStatusLines.Picture.SOUND_ONLY,
+                            "unmade_" + made.noPicture().name().toLowerCase(Locale.ROOT), viewers, 0, picture);
+        };
+    }
+
+    public static void reload(CommandSourceStack source) {
+        Consumer<Component> tell = source::sendSystemMessage;
+        MinecraftServer server = source.getServer();
+        for (PlayerText line : ServerSettingsRows.reloadFile(server, source.getTextName())) {
+            tell.accept(PlayerMessage.of(line));
+        }
+        tell.accept(Component.translatable("chat.soundstage.reload.addons"));
+        Addons.reload(Side.SERVER).thenAccept(lines -> server.execute(() -> {
+            ServerSettingsRows.refresh();
+            if (lines.isEmpty()) {
+                tell.accept(Component.translatable("chat.soundstage.reload.no_addons"));
+                return;
+            }
+            for (PlayerText line : lines) tell.accept(PlayerMessage.of(line));
+            int refreshed = MediaBrowseRequests.refreshOpen(server);
+            if (refreshed > 0) {
+                tell.accept(Component.translatable(refreshed == 1 ? "chat.soundstage.reload.refreshed_one"
+                        : "chat.soundstage.reload.refreshed", refreshed));
+            }
+        }));
+    }
+
+    private static final UUID CONSOLE = new UUID(0L, 0L);
+
+    // The same sign-in as Server settings, so one runs at a time whichever way it was started.
+    public static void triggerOAuthFlow(CommandSourceStack source) {
+        ServerPlayer player = source.getPlayer();
+        Consumer<Component> send = source::sendSystemMessage;
+        String refused = YoutubeAccount.startSignIn(player != null ? player.getUUID() : CONSOLE, source.getServer(),
+                new YoutubeAccount.SignInListener() {
+                    @Override
+                    public void shown(YoutubeAccount.SignIn signIn) {
+                        if (player == null || !Network.sendToPlayer(player,
+                                new OAuthRequestS2CPacket(signIn.address(), signIn.code()))) {
+                            send.accept(Component.translatable("chat.soundstage.oauth.go_to", signIn.address(),
+                                    signIn.code()));
+                        }
+                    }
+
+                    @Override
+                    public void ended(String outcome) {
+                        if (outcome != null) send.accept(Component.translatable(chatKey(outcome)));
+                    }
+                });
+        send.accept(Component.translatable(refused == null ? "chat.soundstage.oauth.starting" : chatKey(refused)));
+    }
+
+    private static String chatKey(String outcome) {
+        return switch (outcome) {
+            case YoutubeAccount.IN -> "chat.soundstage.oauth.signed_in";
+            case YoutubeAccount.NOTE_YOUTUBE_OFF -> "chat.soundstage.oauth.youtube_off";
+            case YoutubeAccount.PROBLEM_EXPIRED -> "chat.soundstage.oauth.expired";
+            case YoutubeAccount.PROBLEM_DENIED -> "chat.soundstage.oauth.denied";
+            default -> outcome;
+        };
     }
 }

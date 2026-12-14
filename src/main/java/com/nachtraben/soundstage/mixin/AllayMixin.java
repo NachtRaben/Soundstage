@@ -24,11 +24,11 @@ public abstract class AllayMixin {
     }
 
     //? if >=26.1 {
-    /*@WrapOperation(method = "shouldStopDancing", at = @At(value = "INVOKE",
+    /*@WrapOperation(allow = 1, method = "shouldStopDancing", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/block/state/BlockState;is(Ljava/lang/Object;)Z"))
     private boolean soundstage$danceSource(BlockState state, Object block, Operation<Boolean> original) {
     *///?} else {
-    @WrapOperation(method = "shouldStopDancing", at = @At(value = "INVOKE",
+    @WrapOperation(allow = 1, method = "shouldStopDancing", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/block/state/BlockState;is(Lnet/minecraft/world/level/block/Block;)Z"))
     private boolean soundstage$danceSource(BlockState state, Block block, Operation<Boolean> original) {
     //?}

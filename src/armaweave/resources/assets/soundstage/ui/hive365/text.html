@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="inter.css">
+    <link rel="stylesheet" href="dialog.css">
+</head>
+<body>
+<div class="dialog-screen" style="{colours}">
+    <form class="dialog" role="dialog" onsubmit="save" aria-label="{title}">
+        <div class="badge"><img src="{icon}" alt=""></div>
+        <div class="dt">{title}</div>
+        <div class="dl"><span class="grow">{label}</span><span>{counter}</span></div>
+        <input value="{text}" placeholder="{placeholder}" oninput="text($value)" aria-label="{label}">
+        <button class="save" onclick="save">{$t.gui.soundstage.hive.name.save}</button>
+        <button class="cancel" onclick="cancel">{$t.gui.soundstage.hive.cancel}</button>
+    </form>
+</div>
+</body>
+</html>

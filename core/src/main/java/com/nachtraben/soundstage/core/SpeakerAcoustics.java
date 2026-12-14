@@ -1,31 +1,97 @@
 package com.nachtraben.soundstage.core;
 
+import java.util.HashMap;
+import java.util.Map;
+
 public enum SpeakerAcoustics {
 
-    SUBWOOFER(AudioDSP.FilterType.LOW_PASS, 100.0f, Dispersion.OMNIDIRECTIONAL, 1.0f, 45.0f,
+    SUBWOOFER("home12", Dispersion.OMNIDIRECTIONAL, 1.0f, 45.0f,
             SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.SUBWOOFER_WOOFER_WIDTH_PX,
-                    SpeakerGeometry.SUBWOOFER_WOOFER_COUNT),
-            30.0, 0.5, 0.45),
+                    SpeakerGeometry.SUBWOOFER_WOOFER_COUNT), true, false, true),
 
-    SATELLITE(AudioDSP.FilterType.HIGH_PASS, 150.0f, Dispersion.CARDIOID, 1.0f, 45.0f,
+    COMPACT_SUBWOOFER("compact", Dispersion.OMNIDIRECTIONAL, 1.0f, 45.0f,
+            SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.COMPACT_SUBWOOFER_WOOFER_WIDTH_PX,
+                    SpeakerGeometry.COMPACT_SUBWOOFER_WOOFER_COUNT), true, false, true),
+
+    SLIM_SUBWOOFER("slim", Dispersion.OMNIDIRECTIONAL, 1.0f, 45.0f,
+            SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.SLIM_SUBWOOFER_WOOFER_WIDTH_PX,
+                    SpeakerGeometry.SLIM_SUBWOOFER_WOOFER_COUNT), true, false, true),
+
+    STAGE_SUBWOOFER("stagesub", Dispersion.OMNIDIRECTIONAL, 1.0f, 45.0f,
+            SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.STAGE_SUBWOOFER_WOOFER_WIDTH_PX,
+                    SpeakerGeometry.STAGE_SUBWOOFER_WOOFER_COUNT), true, false, true),
+
+    SATELLITE("sat", Dispersion.CARDIOID, 0.80f, 60.0f,
             SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.SATELLITE_WOOFER_WIDTH_PX,
-                    SpeakerGeometry.SATELLITE_WOOFER_COUNT),
-            120.0, 0.65, 0.30),
+                    SpeakerGeometry.SATELLITE_WOOFER_COUNT), false, false, true),
 
-    CENTER(AudioDSP.FilterType.HIGH_PASS, 100.0f, Dispersion.CARDIOID, 1.0f, 45.0f,
+    CENTER("centre", Dispersion.CARDIOID, 1.0f, 50.0f,
             SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.CENTER_WOOFER_WIDTH_PX,
-                    SpeakerGeometry.CENTER_WOOFER_COUNT),
-            90.0, 0.6, 0.35),
+                    SpeakerGeometry.CENTER_WOOFER_COUNT), false, false, true),
 
-    PARTY_BOX(AudioDSP.FilterType.NONE, 1000.0f, Dispersion.OMNIDIRECTIONAL, 1.0f, 45.0f,
+    PARTY_BOX("party", Dispersion.OMNIDIRECTIONAL, 1.0f, 45.0f,
             SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.PARTY_BOX_WOOFER_WIDTH_PX,
-                    SpeakerGeometry.PARTY_BOX_WOOFER_COUNT),
-            55.0, 0.6, 0.35),
+                    SpeakerGeometry.PARTY_BOX_WOOFER_COUNT), false, false, false),
 
-    MAIN(AudioDSP.FilterType.HIGH_PASS, 80.0f, Dispersion.CARDIOID, 1.0f, 45.0f,
+    MAIN("main", Dispersion.CARDIOID, 1.0f, 45.0f,
             SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.MAIN_WOOFER_WIDTH_PX,
-                    SpeakerGeometry.MAIN_WOOFER_COUNT),
-            65.0, 0.55, 0.70);
+                    SpeakerGeometry.MAIN_WOOFER_COUNT), false, false, true),
+
+    TOWER("tower", Dispersion.CARDIOID, 0.90f, 55.0f,
+            SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.TOWER_WOOFER_WIDTH_PX,
+                    SpeakerGeometry.TOWER_WOOFER_COUNT), false, true, true),
+
+    SOUNDBAR("bar", Dispersion.CARDIOID, 0.85f, 65.0f,
+            SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.SOUNDBAR_WOOFER_WIDTH_PX,
+                    SpeakerGeometry.SOUNDBAR_WOOFER_COUNT), false, false, true),
+
+    STUDIO_MONITOR("studio", Dispersion.CARDIOID, 0.85f, 60.0f,
+            SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.STUDIO_MONITOR_WOOFER_WIDTH_PX,
+                    SpeakerGeometry.STUDIO_MONITOR_WOOFER_COUNT), false, false, true),
+
+    STAGE_MONITOR("wedge", Dispersion.CARDIOID, 1.0f, 40.0f,
+            SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.STAGE_MONITOR_WOOFER_WIDTH_PX,
+                    SpeakerGeometry.STAGE_MONITOR_WOOFER_COUNT), false, false, true),
+
+    IN_CEILING("ceil", Dispersion.CARDIOID, 0.70f, 55.0f,
+            SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.IN_CEILING_WOOFER_WIDTH_PX,
+                    SpeakerGeometry.IN_CEILING_WOOFER_COUNT), false, false, true),
+
+    PA_HORN("paging", Dispersion.CONE, 1.0f, 25.0f,
+            SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.PA_HORN_MOUTH_WIDTH_PX,
+                    SpeakerGeometry.PA_HORN_MOUTH_COUNT), false, false, false),
+
+    LINE_ARRAY("line", Dispersion.CONE, 0.95f, 35.0f,
+            SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.LINE_ARRAY_WOOFER_WIDTH_PX,
+                    SpeakerGeometry.LINE_ARRAY_WOOFER_COUNT), false, false, true),
+
+    HERITAGE_MONITOR("heritage", Dispersion.CARDIOID, 0.85f, 55.0f,
+            SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.HERITAGE_MONITOR_WOOFER_WIDTH_PX,
+                    SpeakerGeometry.HERITAGE_MONITOR_WOOFER_COUNT), false, true, true),
+
+    GARDEN_BOLLARD("bollard", Dispersion.OMNIDIRECTIONAL, 1.0f, 45.0f,
+            SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.GARDEN_BOLLARD_WOOFER_WIDTH_PX,
+                    SpeakerGeometry.GARDEN_BOLLARD_WOOFER_COUNT), false, false, true),
+
+    PORTABLE_MINI("mini", Dispersion.CARDIOID, 0.75f, 60.0f,
+            SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.PORTABLE_MINI_WOOFER_WIDTH_PX,
+                    SpeakerGeometry.PORTABLE_MINI_WOOFER_COUNT), false, false, true),
+
+    PA_TOP_15("top15", Dispersion.CARDIOID, 1.0f, 40.0f,
+            SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.PA_TOP_15_WOOFER_WIDTH_PX,
+                    SpeakerGeometry.PA_TOP_15_WOOFER_COUNT), false, false, true),
+
+    CARDIOID_SUBWOOFER("cardsub", Dispersion.CARDIOID, 1.0f, 20.0f,
+            SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.CARDIOID_SUBWOOFER_WOOFER_WIDTH_PX,
+                    SpeakerGeometry.CARDIOID_SUBWOOFER_WOOFER_COUNT), true, false, true),
+
+    HORN_SUBWOOFER("hornsub", Dispersion.OMNIDIRECTIONAL, 1.0f, 45.0f,
+            SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.HORN_SUBWOOFER_WOOFER_WIDTH_PX,
+                    SpeakerGeometry.HORN_SUBWOOFER_WOOFER_COUNT), true, false, true),
+
+    SEALED_BOOKSHELF("sealed", Dispersion.CARDIOID, 1.0f, 50.0f,
+            SpeakerGeometry.apertureRadiusMetres(SpeakerGeometry.SEALED_BOOKSHELF_WOOFER_WIDTH_PX,
+                    SpeakerGeometry.SEALED_BOOKSHELF_WOOFER_COUNT), false, false, true);
 
     public enum Dispersion {
         OMNIDIRECTIONAL,
@@ -34,36 +100,31 @@ public enum SpeakerAcoustics {
         CONE
     }
 
-    private final AudioDSP.FilterType filterType;
-    private final float filterFrequency;
+    // The row of the kind table this kind plays as.
+    private final String kindId;
     private final Dispersion dispersion;
     private final float directivity;
     private final float beamAngle;
     private final double apertureRadiusMetres;
-    private final double driverResonanceHz;
-    private final double driverQ;
-    private final double fullTravelReference;
+    private final boolean subwoofer;
+    private final boolean fullRange;
+    private final boolean bassManaged;
 
-    SpeakerAcoustics(AudioDSP.FilterType filterType, float filterFrequency, Dispersion dispersion,
-                     float directivity, float beamAngle, double apertureRadiusMetres,
-                     double driverResonanceHz, double driverQ, double fullTravelReference) {
-        this.filterType = filterType;
-        this.filterFrequency = filterFrequency;
+    SpeakerAcoustics(String kindId, Dispersion dispersion, float directivity, float beamAngle,
+            double apertureRadiusMetres,
+                     boolean subwoofer, boolean fullRange, boolean bassManaged) {
+        this.kindId = kindId;
         this.dispersion = dispersion;
         this.directivity = directivity;
         this.beamAngle = beamAngle;
         this.apertureRadiusMetres = apertureRadiusMetres;
-        this.driverResonanceHz = driverResonanceHz;
-        this.driverQ = driverQ;
-        this.fullTravelReference = fullTravelReference;
+        this.subwoofer = subwoofer;
+        this.fullRange = fullRange;
+        this.bassManaged = bassManaged;
     }
 
-    public AudioDSP.FilterType getFilterType() {
-        return filterType;
-    }
-
-    public float getFilterFrequency() {
-        return filterFrequency;
+    public String kindId() {
+        return kindId;
     }
 
     public Dispersion getDispersion() {
@@ -82,23 +143,29 @@ public enum SpeakerAcoustics {
         return apertureRadiusMetres;
     }
 
-    public double getDriverResonanceHz() {
-        return driverResonanceHz;
+    public boolean isSubwoofer() {
+        return subwoofer;
     }
 
-    public double getDriverQ() {
-        return driverQ;
+    public boolean isFullRange() {
+        return fullRange;
     }
 
-    public double getFullTravelReference() {
-        return fullTravelReference;
+    public boolean isBassManaged() {
+        return bassManaged;
     }
 
-    public static SpeakerAcoustics forBlockPath(String path) {
-        if (path.contains("subwoofer")) return SUBWOOFER;
-        if (path.contains("satellite")) return SATELLITE;
-        if (path.contains("center")) return CENTER;
-        if (path.contains("party_box")) return PARTY_BOX;
-        return MAIN;
+    private static final Map<String, SpeakerAcoustics> BY_NAME = byName();
+
+    private static Map<String, SpeakerAcoustics> byName() {
+        Map<String, SpeakerAcoustics> out = new HashMap<>();
+        for (SpeakerAcoustics kind : values()) out.put(kind.name(), kind);
+        return Map.copyOf(out);
     }
+
+    // The kind a member table names by its block's kind; null for a name this build does not know.
+    public static SpeakerAcoustics named(String name) {
+        return name == null ? null : BY_NAME.get(name);
+    }
+
 }

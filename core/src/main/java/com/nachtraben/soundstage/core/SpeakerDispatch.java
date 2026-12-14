@@ -2,35 +2,36 @@ package com.nachtraben.soundstage.core;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 public final class SpeakerDispatch {
 
     private SpeakerDispatch() {
     }
 
-    public static void reconcile(SpeakerHost host, List<SpeakerId> targets, byte[] stereoPcm,
-                                 long sequence) {
-        for (SpeakerId held : new ArrayList<>(host.heldSpeakers())) {
-            if (!targets.contains(held) || host.needsRestart(held)) {
-                host.release(held);
+    // targets in the order voices are offered, each once; wanted holds the same speakers, so a lookup needs no scan.
+    public static <K> void reconcile(SpeakerHost<K> host, List<K> targets, Set<K> wanted) {
+        List<K> leaving = null;
+        for (K speaker : host.heldSpeakers()) {
+            if (!wanted.contains(speaker) || host.needsRestart(speaker)) {
+                if (leaving == null) leaving = new ArrayList<>();
+                leaving.add(speaker);
             }
         }
+        // Released once the walk is done, in its order: a release changes what is held.
+        if (leaving != null) {
+            for (K speaker : leaving) host.release(speaker);
+        }
 
-        for (SpeakerId target : targets) {
-            boolean held = host.heldSpeakers().contains(target);
+        for (K target : targets) {
+            boolean holds = host.holds(target);
 
-            if (held && host.hasLostItsChannel(target)) {
+            if (holds && host.hasLostItsChannel(target)) {
                 host.release(target);
-                held = false;
+                holds = false;
             }
 
-            if (!held) {
-                host.begin(target);
-            }
-
-            if (!host.hasChannel(target)) {
-                host.traceWithoutChannel(target, stereoPcm, sequence);
-            }
+            if (!holds) host.begin(target);
         }
 
         host.keepAlive();

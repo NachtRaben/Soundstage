@@ -1,0 +1,28 @@
+<html><head><meta charset="utf-8"></head><body>
+<div class="page server-topic">
+    <div class="server-intro">
+        <p class="muted grow">{$t.gui.soundstage.page.server.saved_operators_only}</p>
+    </div>
+    <div class="banner" if="server.pendingCount">
+        <img src="icon:settings" alt="">
+        <span>{server.pendingCount == 1 ? $t('gui.soundstage.page.server.restart_one', server.pendingCount) : $t('gui.soundstage.page.server.restart_many', server.pendingCount)}</span>
+    </div>
+    <nav class="server-chips">
+        <button class="chip-button" each="s in server.sections" key="{s.name}" class:active="s.active"
+                onclick="server.section(s.name)" if="!s.status && s.count">
+            <span>{s.name}</span>
+            <span class="dot warn" if="s.pending" title="{$t.gui.soundstage.page.server.waiting_for_a_restart}"></span>
+            <span class="dot bad" if="s.problem" title="{$t.gui.soundstage.page.server.a_value_was_refused}"></span>
+            <span class="count">{s.count}</span>
+        </button>
+    </nav>
+    <div class="card-head">
+        <h3>{server.heading}</h3>
+    </div>
+    <div class="muted group-help" if="server.help">{server.help}</div>
+    <div class="setting-list">
+        <include src="server-row.html" each="e in server.rows" key="{e.path}"></include>
+        <p class="dim" if="!server.rows">{$t.gui.soundstage.page.server.no_setting_matches}</p>
+    </div>
+</div>
+</body></html>

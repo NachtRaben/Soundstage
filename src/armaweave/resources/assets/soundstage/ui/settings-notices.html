@@ -1,0 +1,26 @@
+<html><head><meta charset="utf-8"></head><body>
+<div class="page receiver-settings scroll">
+    <section class="tile">
+        <include src="setting-row.html" each="r in settings.notice"></include>
+        <hr>
+        <div class="line" id="setting-vote-name"><span>{$t.gui.soundstage.page.station_settings.name}</span>
+            <span class="range-row"><span class="value vote-name">{receiver.voteName}</span>
+                <button class="pill" id="change-vote-name" onclick="receiver.changeVoteName">{$t.gui.soundstage.page.common.change}</button></span></div>
+        <p class="muted hint">{$t.gui.soundstage.page.settings.vote_name_hint}</p>
+    </section>
+    <h3 class="group-head">{$t.gui.soundstage.page.settings.meter_heading}</h3>
+    <section class="tile">
+        <include src="setting-row.html" each="r in settings.meter"></include>
+        <template if="receiver.levelMeter">
+            <div class="line" id="setting-meter-place"><span>{$t.gui.soundstage.page.settings.meter_place}</span>
+                <div class="meter-spots" role="radiogroup" aria-label="{$t.gui.soundstage.page.settings.meter_place}">
+                    <button each="s in receiver.meterSpots" key="{s.key}" class="spot" class:active="s.selected"
+                            role="radio" aria-checked="{s.selected}" aria-label="{s.name}" title="{s.name}"
+                            onclick="receiver.meterPlace(s.key)"></button>
+                </div></div>
+            <include src="setting-row.html" each="r in settings.meterOffset"></include>
+            <p class="muted hint">{$t.gui.soundstage.page.settings.meter_place_hint}</p>
+        </template>
+    </section>
+</div>
+</body></html>

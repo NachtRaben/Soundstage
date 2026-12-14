@@ -1,7 +1,5 @@
 package com.nachtraben.soundstage.core;
 
-import java.nio.ShortBuffer;
-
 public class LevelMeterModel {
 
     private static final double WINDOW_SECONDS = 0.005;
@@ -28,36 +26,44 @@ public class LevelMeterModel {
         return Math.exp(-1.0 / Math.max(1.0, tau * sampleRate));
     }
 
-    public float[] trace(ShortBuffer mono) {
-        int count = mono.capacity();
+    public float[] trace(float[] mono, float gain) {
+        int count = mono.length;
         if (count <= 0) {
             return new float[0];
         }
 
+        double scale = SpeakerOutput.safeGain(gain);
         float[] trace = new float[ConeExcursionModel.TRACE_SAMPLES_PER_FRAME];
-        int stride = Math.max(1, count / ConeExcursionModel.TRACE_SAMPLES_PER_FRAME);
         int written = 0;
+        int nextSample = 0;
 
+        // The envelope moves every sample; its decibels are worked out only for the points kept.
         for (int i = 0; i < count; i++) {
-            double in = mono.get(i) / 32768.0;
-            double square = in * in;
-
-            meanSquare = square + windowCoeff * (meanSquare - square);
-            double rms = Math.sqrt(meanSquare);
-
-            double coeff = rms > envelope ? attackCoeff : decayCoeff;
-            envelope = rms + coeff * (envelope - rms);
-
-            if (i % stride == 0 && written < ConeExcursionModel.TRACE_SAMPLES_PER_FRAME) {
+            advance(mono[i] * scale);
+            if (i == nextSample && written < ConeExcursionModel.TRACE_SAMPLES_PER_FRAME) {
                 trace[written++] = display();
+                nextSample = (written * count) / ConeExcursionModel.TRACE_SAMPLES_PER_FRAME;
             }
         }
 
+        fillTail(trace, written);
+        return trace;
+    }
+
+    private void advance(double in) {
+        double square = in * in;
+        meanSquare = square + windowCoeff * (meanSquare - square);
+        double rms = Math.sqrt(meanSquare);
+
+        double coeff = rms > envelope ? attackCoeff : decayCoeff;
+        envelope = rms + coeff * (envelope - rms);
+    }
+
+    private static void fillTail(float[] trace, int written) {
         float last = written > 0 ? trace[written - 1] : 0.0f;
         while (written < ConeExcursionModel.TRACE_SAMPLES_PER_FRAME) {
             trace[written++] = last;
         }
-        return trace;
     }
 
     private float display() {

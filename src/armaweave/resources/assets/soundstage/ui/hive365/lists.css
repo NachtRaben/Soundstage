@@ -1,0 +1,82 @@
+.hl-row, .hl-card, .hl-gap, .hl-crow, .hl-coming, .hl-day { flex-shrink: 0; }
+.hl-cols { flex: 1; min-height: 0; display: flex; padding: 0 12px; gap: 8px; }
+.hl-col { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.hl-col-label { font-weight: bold; font-size: 14px; letter-spacing: 0.6px; color: var(--text2); padding: 8px 8px 0; flex-shrink: 0; }
+.hl-list { flex: 1; min-height: 0; padding: 4px; }
+.hl-row { display: flex; align-items: center; gap: 12px; padding: 6px 4px; margin-bottom: 4px; border-radius: 16px;
+          border: 2px solid transparent; }
+.hl-row:hover { background: var(--tonal); }
+.hl-row.focused, .hl-card.focused, .hl-gap.focused, .hl-crow.focused { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hl-art { width: 52px; height: 52px; border-radius: 12px; }
+.hl-art.small { width: 48px; height: 48px; }
+.hl-t { font-family: "Inter SemiBold", sans-serif; font-size: 15px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-a { font-size: 13px; line-height: 18px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-ago { font-size: 12px; color: var(--text3); white-space: nowrap; flex-shrink: 0; }
+.hl-place { width: 32px; text-align: center; font-family: "Inter ExtraBold", sans-serif; font-size: 20px; color: var(--text2); flex-shrink: 0; }
+.hl-place.podium { color: var(--accent); }
+.hl-empty { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 15px; color: var(--text2); text-align: center; }
+
+.sch-body { flex: 1; min-height: 0; display: flex; padding-top: 4px; }
+.hl-days { width: 200px; flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; padding: 4px 4px 8px 16px;
+           overflow-y: auto; scrollbar-color: transparent transparent; }
+.hl-day { min-height: 48px; border-radius: 18px; background: var(--card); border: 1px solid var(--outline);
+          display: flex; align-items: center; padding: 0 14px; gap: 8px; }
+.hl-day:hover { background-image: linear-gradient(rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.06)); }
+.hl-day .d { flex: 1; font-weight: bold; font-size: 13px; letter-spacing: 0.4px; color: var(--text2); }
+.hl-day.today .d { color: var(--accent); }
+.hl-day .n { font-family: "Inter ExtraBold", sans-serif; font-size: 20px; color: var(--text); }
+.hl-day.on { background: var(--accent); border-color: var(--accent); }
+.hl-day.on .d, .hl-day.on .n { color: var(--onAccent); }
+
+.hl-agenda { flex: 1; min-width: 0; padding: 4px 16px 8px 12px; }
+.hl-list, .hl-agenda, .hl-days, .hl-cols { scroll-snap-type: y mandatory; scroll-padding-top: 4px; }
+.hl-card { display: flex; align-items: center; gap: 12px; padding: 12px; margin-bottom: 8px; border-radius: 20px;
+           background: var(--card); border: 2px solid transparent; }
+.hl-card:hover { background: var(--tonal); }
+.hl-card.onair { background: var(--onAir); border-color: var(--accent); }
+.hl-card.past { opacity: 0.5; }
+.hl-card.continued { opacity: 0.6; }
+.hl-card .pic { width: 52px; height: 52px; border-radius: 16px; }
+.hl-card.continued .pic { width: 44px; height: 44px; border-radius: 14px; }
+.hl-when { display: flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
+.hl-range { font-weight: bold; font-size: 13px; color: var(--text2); }
+.hl-card.onair .hl-range, .hl-card.onair .hl-plus { color: var(--accent); }
+.hl-plus { font-weight: bold; font-size: 10px; color: var(--text2); }
+.hl-badge { min-height: 22px; padding: 0 8px; border-radius: 11px; background: var(--live); color: var(--onAccent); display: flex;
+            align-items: center; font-family: "Inter ExtraBold", sans-serif; font-size: 11px; letter-spacing: 0.8px; }
+.hl-upnext { font-family: "Inter ExtraBold", sans-serif; font-size: 11px; letter-spacing: 0.8px; color: var(--accent); }
+.hl-show { font-weight: bold; font-size: 17px; line-height: 22px; max-height: 44px; overflow: hidden; }
+.hl-dj { font-size: 14px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-card.continued .hl-line { font-family: "Inter SemiBold", sans-serif; font-size: 13px; color: var(--text3); }
+.hl-card.continued .hl-show { font-family: "Inter SemiBold", sans-serif; font-weight: normal; font-size: 15px; color: var(--text2); }
+.hl-card.continued .hl-dj { font-size: 13px; color: var(--text3); }
+.hl-gap { display: flex; align-items: center; gap: 12px; padding: 6px 12px; margin-bottom: 8px; border-radius: 20px;
+          border: 2px solid transparent; font-size: 13px; color: var(--text3); }
+.hl-gap:hover { background: var(--tonal); }
+.hl-gap .bk { width: 28px; height: 28px; border-radius: 14px; }
+.hl-gap.allday { font-family: "Inter SemiBold", sans-serif; font-size: 15px; color: var(--text); padding: 8px 12px; }
+.hl-gap.allday .bk { width: 44px; height: 44px; border-radius: 22px; }
+.hl-gap .bk .bee { width: 70%; height: 70%; }
+.hl-coming { font-weight: bold; font-size: 13px; letter-spacing: 0.8px; color: var(--text2); padding: 12px 12px 4px; }
+.hl-crow { display: flex; align-items: center; gap: 12px; padding: 4px 12px; margin-bottom: 8px; border-radius: 16px;
+           border: 2px solid transparent; }
+.hl-crow:hover { background: var(--tonal); }
+.hl-crow .pic { width: 44px; height: 44px; border-radius: 14px; }
+.hl-crow .w { font-weight: bold; font-size: 13px; color: var(--text2); }
+.hl-crow .s { font-weight: bold; font-size: 15px; }
+.hl-crow .j { font-size: 13px; color: var(--text2); }
+.hl-letter { display: flex; align-items: center; justify-content: center; background: var(--tonal);
+             font-family: "Inter ExtraBold", sans-serif; font-size: 16px; color: var(--text2); flex-shrink: 0; overflow: hidden; }
+.hl-letter img { width: 100%; height: 100%; object-fit: cover; }
+
+@media (max-aspect-ratio: 1/1) and (min-height: 480px) {
+    .hl-cols { flex-direction: column; overflow-y: auto; scrollbar-color: transparent transparent; }
+    .hl-cols > * { flex: none; }
+    .hl-history > .hl-top, .hl-top40 > .hl-recent { display: none; }
+    .hl-list { flex: none; overflow: visible; }
+    .sch-body { flex-direction: column; }
+    .hl-days { width: auto; flex-direction: row; flex-shrink: 0; overflow-x: auto; padding: 4px 16px 8px; }
+    .hl-day { flex-direction: column; justify-content: center; min-height: 56px; min-width: 48px; padding: 6px 10px; gap: 2px; }
+    .hl-day .d { flex: none; font-size: 11px; }
+    .hl-agenda { flex: 1; min-height: 0; padding: 4px 16px 8px; }
+}

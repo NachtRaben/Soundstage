@@ -2,7 +2,6 @@ package com.nachtraben.soundstage.client.audio;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 public final class GroupStartClock {
@@ -10,7 +9,6 @@ public final class GroupStartClock {
     static final long HOLD_LIMIT_NANOS = 150_000_000L;
 
     private final AtomicLong deviceNanos = new AtomicLong(-1L);
-    private final AtomicInteger played = new AtomicInteger();
 
     private final List<Integer> held = new ArrayList<>();
     private int expected;
@@ -20,10 +18,6 @@ public final class GroupStartClock {
     long claim(long proposed) {
         deviceNanos.compareAndSet(-1L, proposed);
         return deviceNanos.get();
-    }
-
-    int nextIndex() {
-        return played.getAndIncrement();
     }
 
     synchronized void expectOne() {

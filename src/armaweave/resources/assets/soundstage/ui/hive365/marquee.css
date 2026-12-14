@@ -1,0 +1,7 @@
+.marq { container-type: inline-size; white-space: nowrap; overflow: hidden; }
+.marq > span { display: block; width: max-content; animation: marq 12s ease-in-out infinite; }
+@keyframes marq {
+    0%, 16.667% { translate: 0; }
+    50%, 66.667% { translate: min(0px, calc(100cqw - 100%)); }
+    100% { translate: 0; }
+}

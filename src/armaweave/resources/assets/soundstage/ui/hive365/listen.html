@@ -1,0 +1,76 @@
+<div class="pg listen">
+<div class="top">
+<div class="brand"><img if="bee != ''" src="{bee}"><span>{station}</span></div>
+</div>
+
+<div class="onair">
+    <div class="avatar-dj">
+        <img class="photo" if="djArt != ''" src="{djArt}">
+        <span class="letter" else>{djInitial}</span>
+    </div>
+    <div class="who">
+        <div class="name marq" id="name"><span>{onAir}</span></div>
+        <div class="sub" if="!live || show != ''">
+            <div class="chip" if="!live">{$t.gui.soundstage.card.station.autodj}</div>
+            <div class="show marq" id="show" if="show != ''"><span>{show}</span></div>
+        </div>
+    </div>
+    <div class="djftw press" id="djftw" class:locked="djftw == 'locked'" class:voted="djftw == 'voted'"><img src="icon:djftw"><span>{$t.gui.soundstage.card.station.djftw}</span></div>
+</div>
+
+<div class="lbody">
+<div class="art-pane">
+    <div class="art">
+        <img class="note" src="icon:music">
+        <img class="cover" if="cover != ''" src="{cover}">
+    </div>
+</div>
+
+<div class="detail">
+    <div class="pinned">
+        <div class="now" id="now">
+            <div class="title marq" id="title"><span>{title}</span></div>
+            <div class="artist marq" id="artist"><span>{artist}</span></div>
+        </div>
+        <div class="status" if="notice != ''" class:refused="noticeRefused" role="status">{notice}</div>
+        <div class="meter">
+            <div id="bars"></div>
+            <div class="times"><span if="timed">{elapsed}</span><span>{total}</span></div>
+        </div>
+        <div class="controls">
+            <div class="vote press" id="poon" class:locked="poon == 'locked'" class:voted="poon == 'voted'"><div class="circle"><img src="{poon == 'voted' ? 'icon:thumbs-down-filled' : 'icon:thumbs-down'}"></div><span>{$t.gui.soundstage.card.station.poon}</span></div>
+            <div class="play press" id="play" class:paused="!playing"><img src="{playing ? 'icon:pause' : 'icon:play'}"></div>
+            <div class="vote press" id="choon" class:locked="choon == 'locked'" class:voted="choon == 'voted'"><div class="circle"><img src="{choon == 'voted' ? 'icon:thumbs-up-filled' : 'icon:thumbs-up'}"></div><span>{$t.gui.soundstage.card.station.choon}</span></div>
+        </div>
+    </div>
+    <div class="cards scroll" id="listen-col">
+        <div class="card ring lcard upnext press" id="card-upnext" if="next != null">
+            <div class="pic"><img class="cover" if="next.art != ''" src="{next.art}"></div>
+            <div class="col grow">
+                <div class="clabel">{upNext}</div>
+                <div class="t marq" id="next-title"><span>{next.title}</span></div>
+                <div class="a marq" id="next-artist"><span>{next.artist}</span></div>
+            </div>
+            <div class="action">{$t.gui.soundstage.hive.listen.history}</div>
+        </div>
+        <div class="card ring lcard newscard press" id="card-news" if="latest != null">
+            <div class="head">
+                <div class="av"><img class="cover" if="latest.avatar != ''" src="{latest.avatar}"><span else>{latest.initial}</span></div>
+                <div class="clabel grow">{$t.gui.soundstage.hive.listen.latest_news}</div>
+                <div class="action">{$t.gui.soundstage.hive.listen.read_more}</div>
+            </div>
+            <div class="t clip" if="latest.title != ''">{latest.title}</div>
+            <div class="x two">{latest.text}</div>
+        </div>
+        <div class="card ring lcard topcard press" id="card-top40" if="hasTop40">
+            <div class="head"><div class="clabel grow">{$t.gui.soundstage.hive.listen.top40}</div><div class="action">{$t.gui.soundstage.hive.listen.see_all}</div></div>
+            <div class="toprow" each="r in top3">
+                <div class="n">{r.rank}</div>
+                <div class="pic"><img class="cover" if="r.art != ''" src="{r.art}"></div>
+                <div class="col grow"><div class="t clip">{r.title}</div><div class="a clip">{r.artist}</div></div>
+            </div>
+        </div>
+    </div>
+</div>
+</div>
+</div>

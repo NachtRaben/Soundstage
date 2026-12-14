@@ -1,6 +1,6 @@
 package com.nachtraben.soundstage.core;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.OptionalDouble;
 
@@ -16,20 +16,24 @@ public final class DeviceClockTimeline {
             return OptionalDouble.empty();
         }
 
-        ArrayList<Double> projected = new ArrayList<>(points.size());
+        // Unboxed: a sort of doubles orders them as Double's own comparison does.
+        double[] projected = new double[points.size()];
+        int count = 0;
         for (Point point : points) {
             if (point == null || !Double.isFinite(point.groupSample())) continue;
             long age = targetClockNanos - point.deviceClockNanos();
             if (age < 0 || age > maximumAgeNanos) continue;
-            projected.add(point.groupSample() + age * (sampleRate / 1_000_000_000.0));
+            // A collection another thread adds to can hold more than its size said.
+            if (count == projected.length) projected = Arrays.copyOf(projected, count * 2 + 1);
+            projected[count++] =point.groupSample() + age * (sampleRate / 1_000_000_000.0);
         }
-        if (projected.isEmpty()) return OptionalDouble.empty();
+        if (count == 0) return OptionalDouble.empty();
 
-        projected.sort(Double::compareTo);
-        int middle = projected.size() / 2;
-        double median = projected.size() % 2 == 0
-                ? (projected.get(middle - 1) + projected.get(middle)) / 2.0
-                : projected.get(middle);
+        Arrays.sort(projected, 0, count);
+        int middle = count / 2;
+        double median = count % 2 == 0
+                ? (projected[middle - 1] + projected[middle]) / 2.0
+                : projected[middle];
         return OptionalDouble.of(median);
     }
 }

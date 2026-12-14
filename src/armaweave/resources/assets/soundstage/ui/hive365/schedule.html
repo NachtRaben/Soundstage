@@ -1,0 +1,52 @@
+<div class="pg">
+<div class="ptitle">{$t.gui.soundstage.hive.schedule.title}</div>
+<div class="pnote">{lists.zone}</div>
+<div class="sch-body">
+<div class="hl-days">
+    <div class="hl-day press" each="d, i in lists.days" id="day-{i}" class:today="d.today" class:on="d.selected">
+        <span class="d">{d.label}</span><span class="n">{d.number}</span>
+    </div>
+</div>
+<div class="hl-agenda scroll" if="lists.scheduleState == 'rows'">
+    <template each="a, i in lists.agenda">
+        <div class="hl-card press" if="a.kind == 'show'" id="agenda-row-{i}" class:onair="a.onAir" class:past="a.past" class:focused="a.focused">
+            <div class="hl-letter pic"><img if="a.art != ''" src="{a.art}"><span else>{a.initial}</span></div>
+            <div class="col grow">
+                <div class="hl-when">
+                    <span class="hl-range">{a.time}</span><span class="hl-plus" if="a.plusOne">{$t.gui.soundstage.hive.schedule.next_day}</span>
+                    <span class="hl-badge" if="a.onAir">{$t.gui.soundstage.hive.schedule.on_air}</span>
+                    <span class="hl-upnext" if="a.upNext">{$t.gui.soundstage.hive.schedule.up_next}</span>
+                </div>
+                <div class="hl-show">{a.title}</div>
+                <div class="hl-dj">{a.dj}</div>
+            </div>
+        </div>
+        <div class="hl-card continued press" if="a.kind == 'continued'" id="agenda-row-{i}" class:onair="a.onAir" class:past="a.past" class:focused="a.focused">
+            <div class="hl-letter pic"><img if="a.art != ''" src="{a.art}"><span else>{a.initial}</span></div>
+            <div class="col grow">
+                <div class="hl-line">{a.line}</div>
+                <div class="hl-show">{a.title}</div>
+                <div class="hl-dj">{a.dj}</div>
+            </div>
+        </div>
+        <div class="hl-gap press" if="a.kind == 'gap'" id="agenda-row-{i}" class:focused="a.focused">
+            <div class="thumb bk"><img class="bee" src="icon:hive-bee"></div>
+            <span>{a.line}</span>
+        </div>
+        <div class="hl-gap allday press" if="a.kind == 'allday'" id="agenda-row-{i}" class:focused="a.focused">
+            <div class="thumb bk"><img class="bee" src="icon:hive-bee"></div>
+            <span class="grow">{a.line}</span>
+        </div>
+    </template>
+    <div class="hl-coming" if="lists.comingShown">{$t.gui.soundstage.hive.schedule.coming_up}</div>
+    <div class="hl-crow press" each="c, i in lists.coming" id="coming-row-{i}" class:focused="c.focused">
+        <div class="hl-letter pic"><img if="c.art != ''" src="{c.art}"><span else>{c.initial}</span></div>
+        <div class="col grow">
+            <div class="w">{c.when}</div>
+            <div class="s">{c.title}</div>
+            <div class="j">{c.dj}</div>
+        </div>
+    </div>
+</div>
+</div>
+</div>

@@ -1,0 +1,75 @@
+<html><head><meta charset="utf-8"></head><body>
+    <div class="setting" id="row-{e.path}" class:bad="e.problem">
+        <div class="setting-text">
+            <div class="setting-title">{e.title}
+                <span class="tag" if="e.pending">{$t.gui.soundstage.page.server.restart}</span></div>
+            <div class="muted" if="e.help">{e.help}</div>
+            <div class="dim" class:warm-note="e.note[0] == '⚠'" if="e.note">{e.note}</div>
+            <div class="danger" if="e.problem">{e.problem}</div>
+        </div>
+        <div class="setting-control">
+            <input type="checkbox" switch if="e.kind == 'SWITCH'" checked="{e.value}"
+                          onchange="server.toggle(e.path)" aria-label="{e.title}">
+            <select if="e.choices" value="{e.value}" onchange="server.choose(e.path, $value)" aria-label="{e.title}">
+                <option each="c in e.labelledChoices" value="{c.value}">{c.label}</option>
+            </select>
+            <span class="dim unit" if="e.choices && e.unit">{e.unit}</span>
+            <template if="e.typed">
+                <input value="{e.text}" class:wide="e.kind == 'TEXT'" onchange="server.commit(e.path, $value)"
+                              aria-label="{e.title}">
+                <span class="dim unit" if="e.unit">{e.unit}</span>
+            </template>
+            <template if="e.secret">
+                <span class="dim" class:good-text="e.secretSet">{e.secretSet ? $t('gui.soundstage.page.server.secret_set') : $t('gui.soundstage.page.server.secret_not_set')}</span>
+                <template each="box in e.secretBoxes" key="{box}">
+                    <input type="password" class="wide" value="" placeholder="{$t.gui.soundstage.page.server.secret_type}"
+                                  onchange="server.saveSecret(e.path, $value)" aria-label="{e.title}">
+                </template>
+                <button class="pill" if="e.secretSet" onclick="server.clearSecret(e.path)">{$t.gui.soundstage.page.server.secret_clear}</button>
+            </template>
+            <button class="pill" if="e.button && !e.actions" onclick="server.check(e.path)">{$t.gui.soundstage.page.server.check}</button>
+            <button class="pill" each="a in e.actions" key="{a.value}" onclick="server.act(e.path, a.value)">{a.label}</button>
+        </div>
+        <div class="setting-account" if="e.account">
+            <template if="server.signingIn && server.signingIn.path == e.path">
+                <span class="grow">{$t('gui.soundstage.page.server.open_and_type', server.signingIn.address)}
+                    <span class="code">{server.signingIn.code}</span></span>
+                <button class="pill" onclick="server.copyCode">{$t.gui.soundstage.page.server.copy_code}</button>
+                <button class="pill primary" onclick="server.openAddress">{$t.gui.soundstage.receiver.share_open}</button>
+                <button class="icon" onclick="server.cancelSignIn(e.path)" title="{$t.gui.soundstage.page.server.cancel_sign_in}" aria-label="{$t.gui.soundstage.page.server.cancel_sign_in}">
+                    <img src="icon:close" alt=""></button>
+            </template>
+            <template if="!server.signingIn || server.signingIn.path != e.path">
+                <span class="account-dot" class:on="e.account == 'in' || e.account == 'unknown'"
+                            class:bad="e.account == 'broken'"></span>
+                <span class="grow">
+                    <template if="e.account == 'out'">{$t.gui.soundstage.page.server.not_signed_in} <span class="dim">{$t.gui.soundstage.page.server.some_videos_ask_for_it}</span></template>
+                    <template if="e.account == 'checking'">{$t.gui.soundstage.page.server.checking_the_sign_in}</template>
+                    <template if="e.account == 'in'">{$t.gui.soundstage.page.server.signed_in} <span class="dim">{$t.gui.soundstage.page.server.one_account_for_the_whole_server}</span></template>
+                    <template if="e.account == 'unknown'">{$t.gui.soundstage.page.server.signed_in} <span class="dim">{$t.gui.soundstage.page.server.couldn_t_check_just_now}</span></template>
+                    <span class="warn" if="e.account == 'broken'">{$t.gui.soundstage.page.server.the_sign_in_stopped_working}</span>
+                    <span class="dim" if="e.accountNote"> {e.accountNote}</span>
+                </span>
+                <button class="pill" if="e.account == 'out'" onclick="server.accountSignIn(e.path)">{$t.gui.soundstage.page.server.sign_in}</button>
+                <button class="pill primary" if="e.account == 'broken'" onclick="server.accountSignIn(e.path)">{$t.gui.soundstage.page.server.sign_in_again}</button>
+                <button class="pill" if="e.account == 'in' || e.account == 'unknown'" class:danger-button="e.signOutArmed"
+                                onclick="server.accountSignOut(e.path)">{e.signOutArmed ? $t('gui.soundstage.page.server.sign_out_confirm') : $t('gui.soundstage.page.server.sign_out')}</button>
+            </template>
+        </div>
+        <div class="setting-list-editor" if="e.kind == 'LIST'">
+            <span class="value-chip" each="item, i in e.chips" key="{i}" title="{item.hint}">
+                <span class="dim" if="e.ordered">{i + 1}</span>{item.label}
+                <button class="icon tiny" if="e.ordered" disabled="{i == 0}" onclick="server.moveUp(e.path, i)"
+                                title="{$t.gui.soundstage.page.server.move_earlier}"><img src="icon:left" alt=""></button>
+                <button class="icon tiny" onclick="server.remove(e.path, i)" title="{$t.gui.soundstage.receiver.remove}"><img src="icon:close" alt=""></button>
+            </span>
+            <select class="add-chip" if="e.options" label="{$t.gui.soundstage.server_settings.add_client_label}"
+                            onchange="server.add(e.path, $value)" aria-label="{$t.gui.soundstage.server_settings.add_client}">
+                <option each="c in e.addable" value="{c.value}">{c.label}</option>
+            </select>
+            <form class="add-chip" if="!e.options" onsubmit="server.add(e.path, e.draft)">
+                <input placeholder="{$t.gui.soundstage.page.server.add_a_pattern}" value="{e.draft}" oninput="server.draft(e.path, $value)">
+            </form>
+        </div>
+    </div>
+</body></html>

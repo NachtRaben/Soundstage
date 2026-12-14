@@ -1,0 +1,11 @@
+<html><head><meta charset="utf-8"></head><body>
+<div class="page receiver-settings scroll">
+    <section class="tile">
+        <include src="setting-row.html" each="r in settings.receiver"></include>
+        <template if="receiver.partyBox && tune">
+            <hr>
+            <include src="speaker-part.html"></include>
+        </template>
+    </section>
+</div>
+</body></html>

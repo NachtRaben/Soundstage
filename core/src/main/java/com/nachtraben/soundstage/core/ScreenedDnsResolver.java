@@ -24,31 +24,36 @@ public final class ScreenedDnsResolver implements DnsResolver {
     private final DnsResolver underlying;
     private final Predicate<InetAddress> permitted;
     private final String platform;
+    private final String admittedHost;
 
     public ScreenedDnsResolver(DnsResolver underlying, Predicate<InetAddress> permitted) {
-        this(underlying, permitted, null);
+        this(underlying, permitted, null, null);
     }
 
-    private ScreenedDnsResolver(DnsResolver underlying, Predicate<InetAddress> permitted, String platform) {
+    private ScreenedDnsResolver(DnsResolver underlying, Predicate<InetAddress> permitted, String platform,
+                                String admittedHost) {
         this.underlying = underlying;
         this.permitted = permitted;
         this.platform = platform;
-    }
-
-    public static ScreenedDnsResolver publicOnly() {
-        return new ScreenedDnsResolver(SystemDefaultDnsResolver.INSTANCE, UrlPolicy::isPubliclyRoutable);
+        this.admittedHost = admittedHost == null ? null : unbracketed(admittedHost);
     }
 
     public static ScreenedDnsResolver platform(String name) {
-        return platform(name, SystemDefaultDnsResolver.INSTANCE);
+        return platform(name, null);
     }
 
-    static ScreenedDnsResolver platform(String name, DnsResolver underlying) {
-        return new ScreenedDnsResolver(underlying, UrlPolicy::isPubliclyRoutable, name);
+    // admittedHost, when not null, is the one host an operator named for this platform, reached wherever it is.
+    public static ScreenedDnsResolver platform(String name, String admittedHost) {
+        return platform(name, admittedHost, SystemDefaultDnsResolver.INSTANCE);
+    }
+
+    static ScreenedDnsResolver platform(String name, String admittedHost, DnsResolver underlying) {
+        return new ScreenedDnsResolver(underlying, UrlPolicy::isPubliclyRoutable, name, admittedHost);
     }
 
     @Override
     public InetAddress[] resolve(String host) throws UnknownHostException {
+        if (admittedHost != null && admittedHost.equalsIgnoreCase(unbracketed(host))) return underlying.resolve(host);
         InetAddress[] resolved = underlying.resolve(host);
         List<InetAddress> kept = new ArrayList<>();
         for (InetAddress address : resolved) {
@@ -62,7 +67,7 @@ public final class ScreenedDnsResolver implements DnsResolver {
         }
         String addresses = Arrays.toString(Arrays.stream(resolved).map(InetAddress::getHostAddress).toArray());
         if (WARNED.size() < MAX_WARNED && WARNED.add(host)) {
-            LOGGER.warn("Soundstage: the {} source refused {}, which resolved only to non-public addresses {}. A "
+            LOGGER.warn("The {} source refused {}, which resolved only to non-public addresses {}. A "
                     + "platform never needs a private address, so the usual cause is this server's DNS: a fake-IP "
                     + "DNS proxy (Clash, mihomo, sing-box, Surge in TUN mode) answers every name from 198.18.0.0/15, "
                     + "and then every platform load fails. Give the server a real resolver, or exclude it from the "
@@ -71,5 +76,10 @@ public final class ScreenedDnsResolver implements DnsResolver {
         throw new PrivateAddressRefusedException(
                 host + " resolves only to non-public addresses " + addresses + ", which the " + platform
                         + " source never fetches from.", true);
+    }
+
+    private static String unbracketed(String host) {
+        return host.length() > 1 && host.startsWith("[") && host.endsWith("]")
+                ? host.substring(1, host.length() - 1) : host;
     }
 }

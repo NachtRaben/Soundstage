@@ -1,0 +1,19 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="fonts.css">
+    <link rel="stylesheet" href="theme.css">
+    <link rel="stylesheet" href="toast.css">
+</head>
+<body>
+<div class="toasts" style="{frame}" role="status" aria-live="polite">
+    <div class="toast {t.kind}" each="t in toasts" key="{t.id}" role="{t.kind == 'refused' ? 'alert' : 'status'}">
+        <span class="toast-text">{t.text}</span>
+        <button class="toast-action" if="t.action" onclick="act(t.id)">{t.action}</button>
+        <button class="icon toast-close" onclick="dismiss(t.id)" title="{$t.gui.soundstage.page.toast.dismiss}"
+                aria-label="{$t.gui.soundstage.page.toast.dismiss}"><img src="icon:close" alt=""></button>
+    </div>
+</div>
+</body>
+</html>

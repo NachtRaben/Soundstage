@@ -1,12 +1,11 @@
 package com.nachtraben.soundstage.audio.video;
 
-import com.nachtraben.soundstage.core.video.CueTrack;
+import com.nachtraben.soundstage.core.video.CueSink;
 import com.nachtraben.soundstage.core.video.SubtitleChoice;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 
 public interface SubtitleSource {
 
@@ -14,5 +13,12 @@ public interface SubtitleSource {
 
     @Nullable String autoKey(@Nullable String playerLanguage);
 
-    void start(String key, Consumer<CueTrack> deliver, BooleanSupplier wanted);
+    // Runs on the caller's thread until the cues are all read or no longer wanted.
+    void extract(String key, CueSink deliver, BooleanSupplier wanted);
+
+    // True when an extraction of this key started from an earlier source of the same track reads what this source
+    // would, so it goes on when this source replaces that one.
+    default boolean lasts(String key) {
+        return false;
+    }
 }

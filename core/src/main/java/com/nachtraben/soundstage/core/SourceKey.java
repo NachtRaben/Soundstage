@@ -10,6 +10,12 @@ public final class SourceKey {
 
     public static final String UNKNOWN = "unknown";
 
+    public static boolean isYoutubeSearch(String identifier) {
+        if (identifier == null) return false;
+        String s = identifier.trim().toLowerCase(Locale.ROOT);
+        return s.startsWith("ytsearch:") || s.startsWith("ytmsearch:");
+    }
+
     public static String forUrl(String url) {
         if (url == null || url.isBlank()) {
             return UNKNOWN;
@@ -17,7 +23,7 @@ public final class SourceKey {
 
         String s = url.trim().toLowerCase(Locale.ROOT);
 
-        if (s.startsWith("ytsearch:") || s.startsWith("ytmsearch:")) {
+        if (isYoutubeSearch(s)) {
             return "youtube";
         }
         if (s.startsWith("scsearch:")) {

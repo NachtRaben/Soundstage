@@ -1,5 +1,7 @@
 package com.nachtraben.soundstage.core;
 
+import com.sedmelluq.discord.lavaplayer.player.AudioConfiguration.ResamplingQuality;
+
 import java.util.List;
 
 public interface AudioSourceSettings {
@@ -20,6 +22,11 @@ public interface AudioSourceSettings {
         return DEFAULT_YOUTUBE_CLIENTS;
     }
 
+    // Empty for none: the server then reads YouTube's player script itself.
+    default String youtubeCipherAddress() { return ""; }
+
+    default String youtubeCipherPassword() { return ""; }
+
     default boolean enableYoutube() { return true; }
 
     default boolean enableSoundCloud() { return true; }
@@ -31,6 +38,12 @@ public interface AudioSourceSettings {
     default boolean enableTwitch() { return true; }
 
     default boolean enableHttp() { return false; }
+    default boolean urlAllowed(String address) { return true; }
+
+    // A value that changes whenever the lists or the web-link switch do; null when they may change unseen.
+    default Object linkPolicy() { return null; }
 
     default boolean allowPrivateNetworkHosts() { return false; }
+
+    default ResamplingQuality resamplingQuality() { return Resampling.DEFAULT; }
 }

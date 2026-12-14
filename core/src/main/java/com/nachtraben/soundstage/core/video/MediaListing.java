@@ -18,7 +18,17 @@ public final class MediaListing {
         return new Result(capped, truncated);
     }
 
-    public record Result(List<String> names, boolean truncated) {}
+    public record Result(List<String> names, boolean truncated, boolean unreadable) {
+
+        public Result(List<String> names, boolean truncated) {
+            this(names, truncated, false);
+        }
+
+        // An empty answer that says why: a folder that cannot be listed is not an empty folder.
+        public static Result cannotRead() {
+            return new Result(List.of(), false, true);
+        }
+    }
 
     public static List<String> filter(List<String> names, String query) {
         if (query == null || query.isBlank()) return names;

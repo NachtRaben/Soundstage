@@ -1,0 +1,17 @@
+<html><head><meta charset="utf-8"></head><body>
+<label class="line" id="setting-subtitles"><span>{$t.gui.soundstage.receiver.subtitles}</span>
+    <input type="checkbox" switch bind="you.subtitles"></label>
+<div class="line" if="you.subtitleTracks.size > 1"><span>{$t.gui.soundstage.page.display.subtitle_track}</span>
+    <select value="{you.subtitleTrack}" onchange="you.subtitleTrack($value)"
+                    aria-label="{$t.gui.soundstage.page.display.subtitle_track}">
+        <option each="t in you.subtitleTracks" value="{t.key}">{t.label}</option>
+    </select></div>
+<div class="line"><span>{$t.gui.soundstage.display.subtitle_language}</span>
+    <select value="{you.subtitleLanguage}" onchange="you.subtitleLanguage($value)"
+                    aria-label="{$t.gui.soundstage.display.subtitle_language}">
+        <option each="l in you.subtitleLanguages" value="{l.key}">{l.label}</option>
+    </select></div>
+<div class="line"><span>{$t.gui.soundstage.page.display.subtitle_look}</span>
+    <span class="dim">{you.captionLook}</span>
+    <button class="pill" onclick="you.captionStyle">{$t.gui.soundstage.page.common.change}</button></div>
+</body></html>

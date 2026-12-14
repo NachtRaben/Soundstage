@@ -1,32 +1,29 @@
 package com.nachtraben.soundstage.audio.media;
 
 import com.nachtraben.soundstage.config.SoundstageConfig;
+import com.nachtraben.soundstage.core.LoadFailureMessage;
 import com.nachtraben.soundstage.core.video.MediaNames;
+import com.nachtraben.soundstage.core.video.FileSource;
 import com.nachtraben.soundstage.core.video.MediaProbe;
-import com.nachtraben.soundstage.core.video.PictureSize;
-import com.nachtraben.soundstage.core.video.StillImage;
-import com.nachtraben.soundstage.core.video.StillImageProbe;
+import com.nachtraben.soundstage.core.video.ModuleMedia;
+import com.nachtraben.soundstage.core.video.backend.CopyPlanner;
 import com.sedmelluq.discord.lavaplayer.player.AudioPlayerManager;
 import com.sedmelluq.discord.lavaplayer.source.AudioSourceManager;
 import com.sedmelluq.discord.lavaplayer.source.local.LocalAudioSourceManager;
 import com.sedmelluq.discord.lavaplayer.tools.FriendlyException;
-import com.sedmelluq.discord.lavaplayer.tools.Units;
 import com.sedmelluq.discord.lavaplayer.track.AudioItem;
 import com.sedmelluq.discord.lavaplayer.track.AudioReference;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrackInfo;
 import com.sedmelluq.discord.lavaplayer.track.InternalAudioTrack;
+import dev.armadeus.armaweave.media.container.TsDemuxer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.BufferedInputStream;
 import java.io.DataInput;
 import java.io.DataOutput;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
 import static com.sedmelluq.discord.lavaplayer.tools.FriendlyException.Severity.COMMON;
 
@@ -38,82 +35,53 @@ public final class MediaFolderSourceManager implements AudioSourceManager {
 
     private static final String SOURCE_NAME = "soundstage-media";
     private static final int ENCODING_VERSION = 1;
-    private static final String AUTHOR = "Media folder";
-    private static final String SOUND_ONLY_REFUSED = "This server can't play that media file.";
+    public static final String AUTHOR = "Media folder";
+    static final String UNREADABLE_FILE = "The server can't read that file.";
 
-    static final String IMAGES_NEED_FFMPEG = "This server can't show images.";
-
-    @FunctionalInterface
-    interface Transcoder {
-        Ffmpeg.Transcode start(Path file, String name, long startMillis,
-                               PictureSize.Copy picture, MediaProbe probe,
-                               boolean toneMap) throws IOException;
-    }
-
-    @FunctionalInterface
-    interface Prober {
-        MediaProbe probe(Path file, String name) throws InterruptedException;
-    }
-
-    @FunctionalInterface
-    interface FilterCheck {
-        List<String> missingToneMapFilters() throws InterruptedException;
-    }
+    static final long MIN_SILENT_MILLIS = 1_000;
 
     private final LocalAudioSourceManager soundOnly = new LocalAudioSourceManager();
-    private final Transcoder transcoder;
-    private final Prober prober;
-    private final FilterCheck filters;
+    private final CopyPlanner planner;
 
     public MediaFolderSourceManager() {
-        this(Ffmpeg::transcode, MediaFolderSourceManager::probeWithFfmpeg);
+        this(ServerEncoders.PLANNER);
     }
 
-    MediaFolderSourceManager(Transcoder transcoder, Prober prober) {
-        this(transcoder, prober, Ffmpeg::missingToneMapFilters);
+    MediaFolderSourceManager(CopyPlanner planner) {
+        this.planner = planner;
     }
 
-    MediaFolderSourceManager(Transcoder transcoder, Prober prober, FilterCheck filters) {
-        this.transcoder = transcoder;
-        this.prober = prober;
-        this.filters = filters;
+    // How this source's films plan their copies: the server's encoders, or a test's own.
+    CopyPlanner planner() {
+        return planner;
     }
 
-    List<String> missingToneMapFilters() throws InterruptedException {
-        return filters.missingToneMapFilters();
-    }
-
-    private static MediaProbe probeWithFfmpeg(Path file, String name) throws InterruptedException {
-        return Ffmpeg.available() ? Ffmpeg.probe(file, name) : null;
-    }
-
-    MediaProbe probe(Path file, String name) throws InterruptedException {
-        return prober.probe(file, name);
-    }
-
-    StillImage.Header readStill(Path file) throws IOException {
-        try (InputStream in = new BufferedInputStream(Files.newInputStream(file))) {
-            return StillImage.read(in);
+    // Null when the module's own demuxers do not read the file's container; IOException when they do but can't.
+    ModuleMedia module(Path file) throws IOException {
+        try (FileSource source = new FileSource(file)) {
+            return ModuleMedia.read(source);
         }
     }
 
-    boolean ffmpegAvailable() throws InterruptedException {
-        return Ffmpeg.available();
+    // A container only FFmpeg's reader opens, or MPEG-TS and WAVE read in Java; null when nothing here reads it.
+    ModuleMedia other(Path file) throws IOException {
+        try (FileSource source = new FileSource(file)) {
+            return ModuleMedia.readOther(source, ModuleRun.OTHERS);
+        }
     }
 
-    Ffmpeg.Transcode still(Path file, String name, StillImage.Type type,
-                           PictureSize.Copy picture) throws IOException {
-        return Ffmpeg.still(file, name, type, picture);
+    // A file the module's own demuxers do not read that LavaPlayer plays as a sound file. LavaPlayer takes an MPEG-TS
+    // film for one when its sound comes first, so that is left to the module, which reads its picture.
+    InternalAudioTrack soundFileFor(Path file, ModuleMedia module) throws IOException {
+        if (module != null) return null;
+        try (FileSource source = new FileSource(file)) {
+            if (TsDemuxer.looksLikeTs(source.read(0, TsDemuxer.PROBE_BYTES))) return null;
+        }
+        return soundFile(file);
     }
 
-    Ffmpeg.Transcode silence(String name, long startMillis, long durationMillis) throws IOException {
-        return Ffmpeg.silence(name, startMillis, durationMillis);
-    }
-
-    Ffmpeg.Transcode transcode(Path file, String name, long startMillis,
-                               PictureSize.Copy picture, MediaProbe probe,
-                               boolean toneMap) throws IOException {
-        return transcoder.start(file, name, startMillis, picture, probe, toneMap);
+    ModuleRun moduleRun(Path file, String name, int soundIndex, boolean picture) {
+        return new ModuleRun(() -> new FileSource(file), soundIndex, picture, "media file " + name);
     }
 
     @Override
@@ -127,7 +95,7 @@ public final class MediaFolderSourceManager implements AudioSourceManager {
         if (identifier == null || !identifier.regionMatches(true, 0, PREFIX, 0, PREFIX.length())) {
             return null;
         }
-        if (!SoundstageConfig.enableMediaFolder()) {
+        if (!SoundstageConfig.get().enableMediaFolder()) {
             throw new FriendlyException("Media files are turned off on this server.", COMMON, null);
         }
         String name = identifier.substring(PREFIX.length()).strip();
@@ -135,50 +103,48 @@ public final class MediaFolderSourceManager implements AudioSourceManager {
             throw new FriendlyException("Name a media file by its file name alone, like media:clip.mp4.",
                     COMMON, null);
         }
-        Path file = MediaFolder.resolve(name).orElseThrow(() ->
-                new FriendlyException("There is no file by that name in the media folder.", COMMON, null));
-        if (StillImage.isImageName(name)) {
-            StillImage.Header header;
-            try {
-                header = readStill(file);
-            } catch (IOException e) {
-                throw new FriendlyException("That image could not be read.", COMMON, e);
-            }
-            if (header == null) {
-                throw new FriendlyException("That file is not a PNG or JPEG image.", COMMON, null);
-            }
-            if (!header.fits()) {
-                throw new FriendlyException(StillImageProbe.TOO_LARGE, COMMON, null);
-            }
-            requireFfmpegForImages();
-            return new FfmpegMediaTrack(stillInfo(name), name, this);
+        MediaNames.Lookup lookup = MediaFolder.lookup(name);
+        if (lookup.found() == MediaNames.Found.UNREADABLE) {
+            throw new FriendlyException(UNREADABLE_FILE, COMMON, null);
         }
-
+        if (lookup.found() == MediaNames.Found.MISSING) {
+            throw new FriendlyException("There is no file by that name in the media folder.", COMMON, null);
+        }
+        Path file = lookup.file();
         MediaProbe probe;
         try {
-            probe = probe(file, name);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new FriendlyException("Loading that media file was interrupted.", COMMON, e);
+            ModuleMedia module = module(file);
+            InternalAudioTrack soundFile = soundFileFor(file, module);
+            if (soundFile != null) return new MediaFolderTrack(info(name, soundFile.getDuration()), name, this);
+            if (module == null) module = other(file);
+            probe = module == null ? null : module.probe();
+        } catch (IOException e) {
+            LOGGER.warn("Media file {} could not be read: {}", name, e.getMessage());
+            probe = null;
         }
         if (probe != null) {
             if (!probe.hasAudio() && !probe.hasVideo()) {
                 throw new FriendlyException("That media file has no sound or picture to play.", COMMON, null);
             }
-            return new FfmpegMediaTrack(info(name, probe.durationMillis()), name, this);
+            // A picture with no sound plays on silence to its last picture, whether or not its file states a length.
+            if (!probe.hasAudio() && probe.durationMillis() != MediaProbe.UNKNOWN_DURATION
+                    && probe.durationMillis() < MIN_SILENT_MILLIS) {
+                throw new FriendlyException("That media file has no sound to play.", COMMON, null);
+            }
+            return new MediaFolderTrack(info(name, probe.durationMillis()), name, this);
         }
         AudioTrack readable = readSoundOnly(file, name);
-        return new FfmpegMediaTrack(info(name, readable.getDuration()), name, this);
+        return new MediaFolderTrack(info(name, readable.getDuration()), name, this);
     }
 
-    private void requireFfmpegForImages() {
+    // A sound file LavaPlayer reads itself (MP3, FLAC, WAV, Ogg, AAC), or null for anything else.
+    InternalAudioTrack soundFile(Path file) {
         try {
-            if (ffmpegAvailable()) return;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new FriendlyException("Loading that image was interrupted.", COMMON, e);
+            AudioItem item = soundOnly.loadItem(null, new AudioReference(file.toString(), null));
+            return item instanceof InternalAudioTrack track ? track : null;
+        } catch (FriendlyException e) {
+            return null;
         }
-        throw new FriendlyException(IMAGES_NEED_FFMPEG, COMMON, null);
     }
 
     InternalAudioTrack readSoundOnly(Path file, String name) {
@@ -186,22 +152,15 @@ public final class MediaFolderSourceManager implements AudioSourceManager {
         try {
             item = soundOnly.loadItem(null, new AudioReference(file.toString(), null));
         } catch (FriendlyException e) {
-            LOGGER.warn("Soundstage: without ffmpeg, LavaPlayer cannot read media file {}: {}", name, e.getMessage());
-            throw new FriendlyException(SOUND_ONLY_REFUSED, COMMON, e);
+            LOGGER.warn("Nothing on this server reads media file {}: {}. {}", name, e.getMessage(),
+                    LoadFailureMessage.UNPLAYABLE_TYPE_HINT);
+            throw new FriendlyException(LoadFailureMessage.UNPLAYABLE_TYPE, COMMON, e);
         }
         if (item instanceof InternalAudioTrack track) {
             return track;
         }
-        LOGGER.warn("Soundstage: without ffmpeg, LavaPlayer cannot read media file {}.", name);
-        throw new FriendlyException(SOUND_ONLY_REFUSED, COMMON, null);
-    }
-
-    private static AudioTrackInfo stillInfo(String name) {
-        String identifier = PREFIX + name;
-        int dot = name.lastIndexOf('.');
-        String title = dot > 0 ? name.substring(0, dot) : name;
-        return new AudioTrackInfo(title, StillImageProbe.AUTHOR, Units.DURATION_MS_UNKNOWN, identifier, true,
-                identifier, null, null);
+        LOGGER.warn("Nothing on this server reads media file {}. {}", name, LoadFailureMessage.UNPLAYABLE_TYPE_HINT);
+        throw new FriendlyException(LoadFailureMessage.UNPLAYABLE_TYPE, COMMON, null);
     }
 
     private static AudioTrackInfo info(String name, long lengthMillis) {
@@ -213,20 +172,21 @@ public final class MediaFolderSourceManager implements AudioSourceManager {
 
     @Override
     public boolean isTrackEncodable(AudioTrack track) {
-        return track instanceof FfmpegMediaTrack;
+        return track instanceof MediaFolderTrack;
     }
 
     @Override
     public void encodeTrack(AudioTrack track, DataOutput output) throws IOException {
         output.writeByte(ENCODING_VERSION);
-        output.writeUTF(((FfmpegMediaTrack) track).name());
+        output.writeUTF(((MediaFolderTrack) track).name());
     }
 
     @Override
     public AudioTrack decodeTrack(AudioTrackInfo trackInfo, DataInput input) throws IOException {
         if (input.readUnsignedByte() != ENCODING_VERSION) return null;
         String name = input.readUTF();
-        return MediaNames.isAcceptable(name) ? new FfmpegMediaTrack(trackInfo, name, this) : null;
+        if (!SoundstageConfig.get().enableMediaFolder()) return null;
+        return MediaNames.isAcceptable(name) ? new MediaFolderTrack(trackInfo, name, this) : null;
     }
 
     @Override

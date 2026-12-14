@@ -1,0 +1,35 @@
+<div class="pg req">
+<div class="req-head">
+<div class="ptitle">{$t.gui.soundstage.hive.requests.title}</div>
+<div class="sending-as">
+    <div class="avatar">{initials}</div>
+    <div class="who grow">
+        <div class="k">{$t.gui.soundstage.hive.requests.sending_as}</div>
+        <div class="v clip grow">{voteName}</div>
+    </div>
+    <div class="link change press" id="change-name" if="!keyed">{$t.gui.soundstage.hive.requests.change}</div>
+</div>
+</div>
+<div class="closed-note" if="!requestsOpen">{$t.gui.soundstage.hive.requests.closed}</div>
+
+<div class="forms">
+<div class="form-card">
+    <div class="head"><img src="icon:music"><span>{$t.gui.soundstage.hive.request.title}</span></div>
+    <div class="lab">{$t.gui.soundstage.hive.request.artist}</div>
+    <div class="field clip press" id="field-artist" class:off="!requestsOpen"><span>{artistDraft}</span></div>
+    <div class="lab">{$t.gui.soundstage.hive.request.song_title}</div>
+    <div class="field clip press" id="field-title" class:off="!requestsOpen"><span>{titleDraft}</span></div>
+    <div class="send press" id="send-request" class:off="!canRequest" class:on="canRequest"><img src="icon:send"><span>{requestSend}</span></div>
+</div>
+
+<div class="form-card">
+    <div class="head"><img src="icon:message-square"><span>{$t.gui.soundstage.hive.shoutout.title}</span></div>
+    <div class="lab"><span class="grow">{$t.gui.soundstage.hive.shoutout.message}</span><span class="dim2 medium">{messageCount}</span></div>
+    <div class="field msg press" id="field-message" class:off="!requestsOpen">
+        <span class="ph clip" if="messageDraft == ''">{$t.gui.soundstage.hive.shoutout.placeholder}</span>
+        <span class="clip" else>{messageDraft}</span>
+    </div>
+    <div class="send press" id="send-shoutout" class:off="!canShoutout" class:on="canShoutout"><img src="icon:send"><span>{shoutoutSend}</span></div>
+</div>
+</div>
+</div>

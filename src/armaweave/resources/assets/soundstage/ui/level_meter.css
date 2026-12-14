@@ -1,0 +1,29 @@
+html, body { height: auto; background: transparent; font-family: "Noto Sans", sans-serif; }
+.meter { width: max-content; max-width: 190px; padding: 4px 6px 5px; background: rgba(12, 16, 21, 0.88); border: 1px solid var(--border); border-radius: var(--radius);
+    color: var(--text); font-size: 7px; line-height: 9px; }
+.head { display: flex; align-items: center; gap: var(--space-3); height: 12px; margin-bottom: 3px; }
+.total { flex: none; width: 36px; font-size: 11px; line-height: 12px; font-weight: bold; white-space: nowrap; }
+.title { color: var(--muted); white-space: nowrap; }
+.rows { display: grid; grid-template-columns: auto 68px 18px; column-gap: var(--space-2); row-gap: 2px; align-items: center; }
+.name { color: var(--muted); white-space: nowrap; }
+.track { position: relative; height: 5px; }
+.num { white-space: nowrap; }
+meter { position: absolute; left: 0; top: 0; width: 100%; height: 5px; display: block; appearance: none; background: transparent;
+    border-radius: 2px; }
+meter.bar { background: #2A3643; }
+.r0 meter.bar { accent-color: #FF8A5B; }
+.r1 meter.bar { accent-color: #FFD23F; }
+.r2 meter.bar { accent-color: #55D68B; }
+.r3 meter.bar { accent-color: #46B3FF; }
+.r0 meter.quiet { accent-color: #7A4530; }
+.r1 meter.quiet { accent-color: #7A6720; }
+.r2 meter.quiet { accent-color: #2E6E47; }
+.r3 meter.quiet { accent-color: #245A80; }
+.floor { position: absolute; top: -3px; width: 1px; height: 11px; background: #FFFFFF; }
+.peak { position: absolute; top: 0; width: 2px; height: 5px; margin-left: -1px; border-radius: 1px; }
+.r0 .peak { background: #FFC9B4; }
+.r1 .peak { background: #FFEBA6; }
+.r2 .peak { background: #C2F3D5; }
+.r3 .peak { background: #B5DEFF; }
+.legend { display: flex; align-items: center; gap: var(--space-2); margin-top: 4px; color: var(--muted); }
+.floor-key { flex: none; width: 1px; height: 8px; background: #FFFFFF; }

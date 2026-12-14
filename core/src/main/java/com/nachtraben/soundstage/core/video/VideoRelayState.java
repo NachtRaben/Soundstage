@@ -1,6 +1,6 @@
 package com.nachtraben.soundstage.core.video;
 
-import com.nachtraben.soundstage.core.SeekTracker;
+import com.nachtraben.soundstage.core.RateMeter;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -22,8 +22,41 @@ public final class VideoRelayState<V> {
 
     public static final long MAX_QUEUED_MILLIS = 20_000;
 
-    static final int MAX_QUEUED_UNITS = VideoUnitQueue.MAX_UNITS;
-    static final long MAX_QUEUED_BYTES = VideoUnitQueue.MAX_BYTES;
+    static final int MAX_QUEUED_UNITS = 1800;
+    // 96 MiB holds the five and a half seconds a picture runs ahead of playback at 4K Blu-ray's top rate, 128 Mbit/s.
+    static final long MAX_QUEUED_BYTES = 96L * 1024 * 1024;
+
+    // Every relay's queue and kept pictures together, so sixteen receivers passing films on cannot hold gigabytes.
+    public static final long MAX_SERVER_HELD_BYTES = 256L * 1024 * 1024;
+    private static final HeldBytes SERVER_HELD = new HeldBytes(MAX_SERVER_HELD_BYTES);
+
+    // What a picture may cost to send: the server's cap and the viewer's own connection decide, per viewer. A kept
+    // viewer's picture goes only with room to spare, as it is the first given up.
+    public interface Gate<V> {
+        Gate<Object> OPEN = new Gate<>() {
+            @Override
+            public boolean send(Object viewer, int bytes, long nowNanos, boolean kept) {
+                return true;
+            }
+
+            @Override
+            public boolean replay(Object viewer, long bytes, long nowNanos) {
+                return true;
+            }
+
+            @Override
+            public boolean decodes(Object viewer) {
+                return true;
+            }
+        };
+
+        boolean send(V viewer, int bytes, long nowNanos, boolean kept);
+
+        // Whether this viewer's game can show the picture being sent; one that cannot is sent none of it.
+        boolean decodes(V viewer);
+
+        boolean replay(V viewer, long bytes, long nowNanos);
+    }
 
     private static final byte[] NONE = new byte[0];
 
@@ -51,25 +84,57 @@ public final class VideoRelayState<V> {
     private long tooLarge;
     private int firstTooLargeBytes;
     private long shed;
-    private final PictureWatchers watchers = new PictureWatchers();
+    private final PictureWatchers watchers;
+    private Gate<? super V> gate = Gate.OPEN;
+    private final HeldBytes.Part held;
+    private final RateMeter liveRate = new RateMeter();
 
     public VideoRelayState(int maxUnitBytes, BooleanSupplier paused, Function<? super V, UUID> idOf) {
+        this(maxUnitBytes, paused, idOf, SERVER_HELD);
+    }
+
+    VideoRelayState(int maxUnitBytes, BooleanSupplier paused, Function<? super V, UUID> idOf, HeldBytes server) {
         this.maxUnitBytes = maxUnitBytes;
         this.paused = paused;
         this.idOf = idOf;
+        this.held = server.part();
+        this.watchers = new PictureWatchers(held);
     }
 
-    public synchronized boolean watch(UUID player, boolean watching) {
+    public synchronized void gate(Gate<? super V> gate) {
+        this.gate = gate == null ? Gate.OPEN : gate;
+    }
+
+    // What one viewer is sent of the live pictures a second, as the relay last measured it.
+    public synchronized long liveBytesPerSecond() {
+        return liveRate.perSecond();
+    }
+
+    public synchronized boolean watch(UUID player, Watching state, long nowNanos) {
         if (closed) return false;
-        return watchers.request(player, watching);
+        return watchers.request(player, state, nowNanos);
     }
 
-    public synchronized void forgetWatcher(UUID player) {
-        watchers.forget(player);
+    // Whether this player decides the picture's form and shares the bandwidth: looking, without a break, long enough.
+    public synchronized boolean counted(UUID player, long nowNanos) {
+        return watchers.counted(player, nowNanos);
     }
 
-    public synchronized boolean watching(UUID player) {
-        return watchers.watching(player);
+    public synchronized boolean unwatched(long nowNanos) {
+        return watchers.unwatched(nowNanos);
+    }
+
+    public synchronized boolean anyCounted(long nowNanos) {
+        return watchers.anyCounted(nowNanos);
+    }
+
+    // The generation the viewers were last told of, or -1 when no picture is being sent.
+    public synchronized int generation() {
+        return run == null ? -1 : run.generation;
+    }
+
+    public synchronized void forgetWatcher(UUID player, long nowNanos) {
+        watchers.forget(player, nowNanos);
     }
 
     public synchronized void attach(Object track, LongSupplier position) {
@@ -114,6 +179,7 @@ public final class VideoRelayState<V> {
 
     public synchronized void begin(Object track, int trackGeneration, long startMillis) {
         if (closed || track != attached) return;
+        if (run != null) clearQueue(run);
         run = new Run(trackGeneration, startMillis, paused.getAsBoolean());
         watchers.dropPictures();
     }
@@ -133,6 +199,7 @@ public final class VideoRelayState<V> {
         current.queue.addLast(new Unit(ptsMillis, keyframe, data, current.gapPending));
         current.gapPending = false;
         current.queuedBytes += data.length;
+        held.add(data.length);
         while (current.overBound()) shedOldestGroup(current);
         return Accepted.QUEUED;
     }
@@ -153,10 +220,11 @@ public final class VideoRelayState<V> {
     public synchronized void poll(long nowNanos, Collection<? extends V> audience, List<Send<V>> out) {
         out.addAll(pendingStops);
         pendingStops.clear();
+        watchers.sweep(nowNanos);
         Run current = run;
         if (closed || current == null) return;
         if (!current.voided && !current.frozen) {
-            current.position = current.tracker.reportedPosition(position.getAsLong());
+            current.position = position.getAsLong();
         }
 
         current.viewers.keySet().retainAll(audience);
@@ -174,8 +242,9 @@ public final class VideoRelayState<V> {
         if (current.voided) return;
 
         startWatchers(current, nowNanos, out);
-        sendDuePictures(current, out);
+        sendDuePictures(current, nowNanos, out);
         watchers.keepFrom(current.position);
+        liveRate.measure(nowNanos);
 
         boolean isPaused = paused.getAsBoolean();
         if (isPaused != current.wasPaused) {
@@ -209,6 +278,11 @@ public final class VideoRelayState<V> {
         watchers.clear();
     }
 
+    public synchronized long queuedBytes() {
+        Run current = run;
+        return current == null ? 0 : current.queuedBytes;
+    }
+
     public synchronized long tooLargeUnits() {
         return tooLarge;
     }
@@ -221,12 +295,17 @@ public final class VideoRelayState<V> {
         return shed;
     }
 
+    // A new watcher, and one back from a keep whose pictures were cut, start from the kept group.
     private void startWatchers(Run current, long nowNanos, List<Send<V>> out) {
         List<V> starting = null;
         for (Map.Entry<V, Viewer> entry : current.viewers.entrySet()) {
             Viewer viewer = entry.getValue();
-            boolean watching = watchers.watching(idOf.apply(entry.getKey()));
-            if (watching == viewer.watching) continue;
+            UUID id = idOf.apply(entry.getKey());
+            boolean watching = watchers.watching(id);
+            boolean kept = watching && watchers.kept(id);
+            boolean returned = viewer.kept && watching && !kept && viewer.awaitingKeyframe;
+            viewer.kept = kept;
+            if (watching == viewer.watching && !returned) continue;
             viewer.watching = watching;
             viewer.awaitingKeyframe = true;
             if (watching) {
@@ -235,38 +314,53 @@ public final class VideoRelayState<V> {
             }
         }
         if (starting == null) return;
-        List<PictureWatchers.Picture> kept = watchers.pictures();
+        List<KeptGroup.Picture> kept = watchers.pictures();
         if (kept.isEmpty()) return;
+        long keptBytes = 0;
+        for (KeptGroup.Picture picture : kept) keptBytes += picture.data().length;
         List<V> to = new ArrayList<>(starting.size());
+        long liveBytesPerSecond = liveRate.perSecond();
         for (V viewer : starting) {
-            if (watchers.mayReplay(idOf.apply(viewer), nowNanos)) to.add(viewer);
+            if (gate.decodes(viewer) && watchers.mayReplay(idOf.apply(viewer), keptBytes, nowNanos, liveBytesPerSecond)
+                    && gate.replay(viewer, keptBytes, nowNanos)) {
+                to.add(viewer);
+            }
         }
         if (to.isEmpty()) return;
-        for (PictureWatchers.Picture picture : kept) {
+        for (KeptGroup.Picture picture : kept) {
             out.add(new Send<>(Kind.FRAME, current.generation, picture.ptsMillis(), picture.keyframe(), picture.data(),
                     to));
         }
         for (V viewer : to) current.viewers.get(viewer).awaitingKeyframe = false;
     }
 
-    private void sendDuePictures(Run current, List<Send<V>> out) {
+    private void sendDuePictures(Run current, long nowNanos, List<Send<V>> out) {
         long due = current.position + LOOKAHEAD_MILLIS;
         Unit unit;
         while ((unit = current.queue.peekFirst()) != null && unit.ptsMillis() <= due) {
             current.queue.pollFirst();
             current.queuedBytes -= unit.data().length;
+            held.add(-unit.data().length);
             current.lastSentMillis = Math.max(current.lastSentMillis, unit.ptsMillis());
             watchers.sent(unit.ptsMillis(), unit.keyframe(), unit.afterGap(), unit.data());
+            liveRate.add(unit.data().length);
             List<V> to = new ArrayList<>(current.viewers.size());
             for (Map.Entry<V, Viewer> entry : current.viewers.entrySet()) {
                 Viewer viewer = entry.getValue();
                 if (!viewer.watching) continue;
+                boolean kept = watchers.kept(idOf.apply(entry.getKey()));
                 if (unit.keyframe()) {
                     viewer.awaitingKeyframe = false;
                 } else if (unit.afterGap()) {
                     viewer.awaitingKeyframe = true;
                 }
-                if (!viewer.awaitingKeyframe) to.add(entry.getKey());
+                if (viewer.awaitingKeyframe) continue;
+                // A picture held back leaves the viewer's decoder without it, so it waits for the next keyframe.
+                if (!gate.send(entry.getKey(), unit.data().length, nowNanos, kept)) {
+                    viewer.awaitingKeyframe = true;
+                    continue;
+                }
+                to.add(entry.getKey());
             }
             if (!to.isEmpty()) {
                 out.add(new Send<>(Kind.FRAME, current.generation, unit.ptsMillis(), unit.keyframe(), unit.data(), to));
@@ -278,6 +372,7 @@ public final class VideoRelayState<V> {
         do {
             Unit dropped = current.queue.pollFirst();
             current.queuedBytes -= dropped.data().length;
+            held.add(-dropped.data().length);
             shed++;
         } while (!current.queue.isEmpty() && !current.queue.peekFirst().keyframe());
         if (current.queue.isEmpty()) current.gapPending = true;
@@ -285,12 +380,14 @@ public final class VideoRelayState<V> {
 
     private void clearQueue(Run current) {
         current.queue.clear();
+        held.add(-current.queuedBytes);
         current.queuedBytes = 0;
     }
 
     private void closeRun() {
         if (run != null) {
             stop(run, pendingStops);
+            clearQueue(run);
             run = null;
         }
         watchers.dropPictures();
@@ -310,13 +407,13 @@ public final class VideoRelayState<V> {
 
     private static final class Viewer {
         boolean watching;
+        boolean kept;
         boolean awaitingKeyframe = true;
     }
 
     private final class Run {
         final int generation = GENERATIONS.incrementAndGet();
         final int trackGeneration;
-        final SeekTracker tracker = new SeekTracker();
         final ArrayDeque<Unit> queue = new ArrayDeque<>();
         long queuedBytes;
         final Map<V, Viewer> viewers = new LinkedHashMap<>();
@@ -334,11 +431,11 @@ public final class VideoRelayState<V> {
             this.trackGeneration = trackGeneration;
             this.position = startMillis;
             this.wasPaused = paused;
-            tracker.requested(startMillis);
         }
 
         boolean overBound() {
             if (queue.size() > MAX_QUEUED_UNITS || queuedBytes > MAX_QUEUED_BYTES) return true;
+            if (!queue.isEmpty() && held.overShare()) return true;
             return queue.size() > 1 && queue.peekLast().ptsMillis() - queue.peekFirst().ptsMillis() > MAX_QUEUED_MILLIS;
         }
     }

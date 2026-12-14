@@ -1,0 +1,113 @@
+<html><head><meta charset="utf-8"></head><body>
+<div class="page now">
+    <section class="hero">
+        <img if="player.current.art" class="art cover" src="{player.current.art}" alt="">
+        <span if="!player.current.art" class="art placeholder"><img src="icon:music" alt=""></span>
+        <div class="info">
+            <div class="chips">
+                <span class="chip muted" if="!player.loaded">{$t.gui.soundstage.page.chip.idle}</span>
+                <template if="player.loaded">
+                    <span class="chip paused" if="!player.playing">{$t.gui.soundstage.page.chip.paused}</span>
+                    <span class="chip live" if="player.current.live">{$t.gui.soundstage.page.chip.live}</span>
+                    <span class="chip muted" if="!displays.video && !receiver.partyBox">{$t.gui.soundstage.page.chip.sound_only}</span>
+                    <span class="chip accent" if="receiver.levelling">{$t.gui.soundstage.page.chip.levelling}</span>
+                    <span class="chip boost" if="player.volume > 100" title="{$t.gui.soundstage.page.now.boost_hint}">{$t.gui.soundstage.page.chip.boost}</span>
+                </template>
+            </div>
+            <div class="track-title marq" title="{player.current.title}"><span>{player.loaded ? player.current.title : $t('gui.soundstage.page.now.nothing_playing')}</span></div>
+            <div class="artist-line">
+                <span class="muted marq"><span>{player.current.artist}</span></span>
+            </div>
+            <div class="rows seek">
+                <span class="muted">{player.elapsed}</span>
+                <input type="range" min="0" max="{player.current.seconds}" value="{player.position}"
+                              oninput="player.seekPreview($value)" onchange="player.seek($value)"
+                              disabled="{player.current.live || !receiver.editable}"
+                              aria-label="{player.current.live ? $t('gui.soundstage.page.now.seek_unavailable') : $t('gui.soundstage.page.now.position')}">
+                <span class="muted end">{player.loaded ? player.current.length : ''}</span>
+            </div>
+            <div class="transport">
+                <button class="icon round" onclick="player.restart" disabled="{!receiver.editable || !player.loaded}"
+                                title="{$t.gui.soundstage.page.now.restart}"><img src="icon:previous" alt=""></button>
+                <button class="icon round" onclick="player.shuffle" class:on="player.shuffle" disabled="{!receiver.editable}"
+                                title="{player.shuffle ? $t('gui.soundstage.player.shuffle_on') : $t('gui.soundstage.player.shuffle_off')}"><img src="icon:shuffle" alt=""></button>
+                <button class="play" onclick="player.toggle" disabled="{!receiver.editable}"
+                                aria-label="{player.playing ? $t('gui.soundstage.player.pause') : $t('gui.soundstage.player.play')}">
+                    <img src="{player.playing ? 'icon:pause' : 'icon:play'}" alt=""></button>
+                <button class="icon round" onclick="player.next" disabled="{!receiver.editable}" title="{$t.gui.soundstage.player.skip}">
+                    <img src="icon:next" alt=""></button>
+                <button class="icon round" onclick="player.stop" disabled="{!receiver.editable}" title="{$t.gui.soundstage.player.stop}">
+                    <img src="icon:stop" alt=""></button>
+                <button class="icon round" onclick="player.loop" class:on="player.loop != 'off'" disabled="{!receiver.editable}"
+                                title="{player.loop == 'track' ? $t('gui.soundstage.player.loop.track') : player.loop == 'queue' ? $t('gui.soundstage.player.loop.queue') : $t('gui.soundstage.player.loop.off')}">
+                    <img src="{player.loop == 'track' ? 'icon:repeat-one' : 'icon:repeat'}" alt=""></button>
+                <canvas is="spectrum" if="player.loaded" class="spectrum" aria-hidden="true"></canvas>
+            </div>
+            <div class="rows">
+                <img src="{player.volume == 0 ? 'icon:volume-off' : 'icon:volume'}" alt="{$t.gui.soundstage.speaker.volume_label}">
+                <input type="range" min="0" max="200" data-warn="100" bind="player.volume"
+                              onchange="player.commitVolume" disabled="{!receiver.editable}" aria-label="{$t.gui.soundstage.speaker.volume_label}">
+                <span class="end" class:boost="player.volume > 100">{player.volume}%</span>
+            </div>
+            <div class="pickers" if="player.audioTracks.size > 1 || !receiver.partyBox && you.subtitleTracks.size > 1">
+                <div class="picker" if="player.audioTracks.size > 1"><span class="muted">{$t.gui.soundstage.page.now.audio}</span>
+                    <select if="receiver.editable" value="{player.audioTrack}" onchange="player.audio($value)"
+                                    aria-label="{$t.gui.soundstage.player.audio_track}">
+                        <option each="a in player.audioTracks" value="{a.key}">{a.label}</option>
+                    </select>
+                    <span class="ro-value" if="!receiver.editable">{player.audioTrackLabel}</span>
+                </div>
+                <div class="picker" if="!receiver.partyBox && you.subtitleTracks.size > 1"><span class="muted">{$t.gui.soundstage.page.now.subtitles}</span>
+                    <select value="{you.subtitleTrack}" onchange="you.subtitleTrack($value)"
+                                    aria-label="{$t.gui.soundstage.page.display.subtitle_track}">
+                        <option each="t in you.subtitleTracks" value="{t.key}">{t.label}</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="queue-card">
+        <div class="card-head">
+            <h3>{$t.gui.soundstage.page.now.up_next}</h3>
+            <span class="dim">{player.queue.size == 1 ? $t('gui.soundstage.page.now.one_track') : $t('gui.soundstage.page.now.tracks', player.queue.size)}</span>
+            <span class="grow"></span>
+            <button class="link danger" onclick="player.clear" if="receiver.editable" disabled="{!player.queue}">{player.clearArmed ? $t('gui.soundstage.page.now.clear_confirm') : $t('gui.soundstage.page.now.clear')}</button>
+        </div>
+        <p class="muted hint" if="receiver.lockedOut"><img class="inline-icon" src="icon:lock" alt="">{$t.gui.soundstage.page.common.locked_readonly}</p>
+        <form class="add-row" onsubmit="player.add" if="receiver.editable">
+            <select class="provider" value="{player.provider}" onchange="player.provider($value)" aria-label="{$t.gui.soundstage.page.now.provider}">
+                <option each="p in player.providers" value="{p.prefix}">{$t(p.label)}</option>
+            </select>
+            <input id="add-input" placeholder="{$t.gui.soundstage.page.now.search_or_paste_a_link}" bind="player.draft"
+                          aria-label="{$t.gui.soundstage.player.source}">
+            <button class="primary" disabled="{!player.draft}">{$t(player.addLabel)}</button>
+            <button type="button" class="pill" onclick="player.browse" if="player.browseAvailable"
+                            title="{$t.gui.soundstage.page.now.media_folder_and_libraries}">
+                <img src="icon:folder" alt="">{$t.gui.soundstage.page.receiver.library}</button>
+        </form>
+        <div class="resolved dim" if="receiver.editable && player.resolved">{player.resolved}</div>
+        <div class="recent" if="receiver.editable && player.recent">
+            <span class="dim">{$t.gui.soundstage.page.now.recent}</span>
+            <button type="button" class="pill recent-search" each="q in player.recent" key="{q}"
+                    onclick="player.searchRecent(q)" title="{$t('gui.soundstage.page.now.search_again', q)}">{q}</button>
+        </div>
+        <div class="queue">
+            <p class="dim empty" if="!player.queue">{$t.gui.soundstage.page.now.queue_empty}</p>
+            <div class="row" each="t, i in player.queue" key="{i}/{t.title}" draggable="{receiver.editable}" data-value="{i}"
+                      ondrop="player.move($value, i)" ondblclick="player.play(i)" oncontextmenu="player.menu(i)"
+                      title="{receiver.editable ? $t('gui.soundstage.page.now.queue_row_hint') : ''}">
+                <img class="grip" src="icon:grip" alt="" if="receiver.editable">
+                <span class="num">{i + 1}</span>
+                <span class="name">{t.title}</span>
+                <span class="artist">{t.artist}</span>
+                <span class="len" class:live="t.live">{t.length}</span>
+                <button class="icon" onclick="player.play(i)" ondblclick="player.play(i)" if="receiver.editable" title="{$t.gui.soundstage.receiver.play_now}">
+                    <img src="icon:play" alt=""></button>
+                <button class="icon" onclick="player.removeAt(i)" ondblclick="player.removeAt(i)" if="receiver.editable" title="{$t.gui.soundstage.receiver.remove}">
+                    <img src="icon:close" alt=""></button>
+            </div>
+        </div>
+    </section>
+</div>
+</body></html>

@@ -1,19 +1,24 @@
 package com.nachtraben.soundstage.audio.media;
 
-import com.nachtraben.soundstage.audio.video.SoundChoices;
 import com.nachtraben.soundstage.audio.video.SubtitleSource;
-import com.nachtraben.soundstage.audio.video.VideoCapableTrack;
 import com.nachtraben.soundstage.audio.video.VideoSink;
-import com.nachtraben.soundstage.core.video.AudioChoice;
+import com.nachtraben.soundstage.core.video.CueSink;
 import com.nachtraben.soundstage.core.video.CueTrack;
-import com.nachtraben.soundstage.core.video.FfmpegCommand;
+import com.nachtraben.soundstage.core.video.Lasting;
+import com.nachtraben.soundstage.core.video.MediaProbe;
+import com.nachtraben.soundstage.core.video.PassWatch;
+import com.nachtraben.soundstage.core.video.Passthrough;
+import com.nachtraben.soundstage.core.video.PictureRoom;
 import com.nachtraben.soundstage.core.video.PictureSize;
 import com.nachtraben.soundstage.core.video.SubtitleChoice;
+import com.nachtraben.soundstage.core.video.VideoCodec;
+import com.nachtraben.soundstage.core.video.VideoColour;
+import com.nachtraben.soundstage.core.video.VideoStream;
 import com.nachtraben.soundstage.core.video.YoutubeAudioTracks;
 import com.nachtraben.soundstage.core.video.YoutubeCaptions;
+import com.nachtraben.soundstage.core.video.YoutubeFiles;
 import com.nachtraben.soundstage.core.video.YoutubeStreams;
-import com.sedmelluq.discord.lavaplayer.tools.FriendlyException;
-import com.sedmelluq.discord.lavaplayer.tools.Units;
+import com.nachtraben.soundstage.core.video.backend.Plan;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrackInfo;
 import com.sedmelluq.discord.lavaplayer.track.playback.LocalAudioTrackExecutor;
@@ -23,48 +28,43 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 
-public final class YoutubeVideoTrack extends YoutubeAudioTrack implements VideoCapableTrack {
+public final class YoutubeVideoTrack extends YoutubeAudioTrack implements CopyTrack {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Soundstage");
 
     static final int MAX_RESOLUTIONS = 8;
 
-    static final long SHORT_END_MARGIN_MILLIS = 2_000;
-
-    static final String CERTIFICATE_REFUSED = "ffmpeg could not verify the certificate of YouTube's media "
-            + "server; most likely its TLS library has no trusted certificates to check against, as some "
-            + "older and minimal ffmpeg builds have none";
-
     private final YoutubeVideoSourceManager sourceManager;
-    private final FfmpegRuns runs;
-    private volatile boolean awaitingScreen;
-    private volatile boolean awaitingPlace;
+    private final CopyRuns runs;
     private final TrackAudioChoice audio;
+    // What this video may be sent in: only ever narrowed while it plays, so a viewer who can't show a codec moves the
+    // room down at once, and it comes back up only with the next video.
+    private volatile Set<VideoCodec> allowed;
+    private volatile long maxBits;
+    private volatile boolean roomChanged;
+    private volatile YoutubeStreams.Streams playing;
+    private final Lasting bitsOver = new Lasting(PassWatch.HOLD_NANOS);
 
     YoutubeVideoTrack(AudioTrackInfo trackInfo, YoutubeVideoSourceManager sourceManager) {
         super(trackInfo, sourceManager);
         this.sourceManager = sourceManager;
-        this.runs = new FfmpegRuns("YouTube video " + trackInfo.identifier);
+        this.runs = new CopyRuns("YouTube video " + trackInfo.identifier, ServerEncoders.PLANNER);
         this.audio = new TrackAudioChoice(trackInfo.identifier);
     }
 
     @Override
-    public void setSoundChoices(SoundChoices choices) {
-        audio.host(choices);
+    public CopyRuns runs() {
+        return runs;
     }
 
     @Override
-    public List<AudioChoice.Entry> audioEntries() {
-        return audio.entries();
-    }
-
-    @Override
-    public String audioKey() {
-        return audio.key();
+    public TrackAudioChoice audio() {
+        return audio;
     }
 
     @Override
@@ -77,7 +77,7 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements VideoC
         String key = audio.begin(YoutubeAudioTracks.choices(tracks));
         YoutubeAudioTracks.Track chosen = YoutubeAudioTracks.byKey(tracks, key).orElse(null);
         if (chosen == null || chosen.original()) return null;
-        LOGGER.info("Soundstage: YouTube video {} plays its {} audio, one of {} tracks.", trackInfo.identifier,
+        LOGGER.info("YouTube video {} plays its {} audio, one of {} tracks.", trackInfo.identifier,
                 chosen.label(), tracks.size());
         return chosen;
     }
@@ -86,17 +86,16 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements VideoC
                          YoutubeAudioTracks.Track dub) throws Exception {
         YoutubeStreams.Streams streams;
         try {
-            streams = streaming.resolveSound(sourceManager, trackInfo.identifier, getUserData(),
-                    runs.surroundWanted(), dub);
+            streams = streaming.resolveSound(sourceManager, trackInfo.identifier, runs.surroundWanted(), dub);
         } catch (IOException e) {
             if (runs.isStopped()) return;
-            LOGGER.warn("Soundstage: YouTube video {} plays its original audio: no client gave its {} audio as a "
+            LOGGER.warn("YouTube video {} plays its original audio: no client gave its {} audio as a "
                     + "stream of its own ({}).", trackInfo.identifier, dub.label(), e.getMessage());
             playSoundOnly(executor);
             return;
         }
         if (runs.isStopped()) return;
-        LOGGER.info("Soundstage: YouTube video {} plays its {} audio through ffmpeg, from {}.", trackInfo.identifier,
+        LOGGER.info("YouTube video {} plays its {} audio, from {}.", trackInfo.identifier,
                 dub.label(), streams.client());
         Throwable failure;
         try {
@@ -106,54 +105,85 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements VideoC
             failure = e;
         }
         if (runs.isStopped()) return;
-        long resumeAt = runs.resumePosition(executor);
-        String why = reasons(failure);
-        LOGGER.warn("Soundstage: YouTube video {} plays on in its original audio, from {} ms: {}",
-                trackInfo.identifier, resumeAt, why);
-        SoundOnlyFallbacks.report(trackInfo.identifier, why);
-        if (resumeAt > 0) executor.setPosition(resumeAt);
+        runs.playOn(executor, failure, "in its original audio");
         playSoundOnly(executor);
     }
 
-    @Override
-    public void setVideoSink(VideoSink sink) {
-        runs.setVideoSink(sink);
+    // The codecs every reporting watcher shows, what each may be sent, and what every watcher plays smoothly.
+    PictureRoom room(int height) {
+        VideoSink sink = runs.videoSink();
+        Set<VideoCodec> codecs = EnumSet.of(VideoCodec.H264, VideoCodec.VP9, VideoCodec.AV1);
+        if (sink != null) codecs.retainAll(sink.watchersShow(PictureSize.sixteenByNineWidth(height), height));
+        Set<VideoCodec> fixed = allowed;
+        if (fixed != null) codecs.retainAll(fixed);
+        if (codecs.isEmpty()) codecs.add(VideoCodec.H264);
+        long bits = sink == null ? 0 : sink.bandwidthKbps() * 1000;
+        long most = maxBits;
+        if (most > 0) bits = bits > 0 ? Math.min(bits, most) : most;
+        return new PictureRoom(codecs, bits,
+                sink == null ? PictureRoom.Smooth.ANY : sink::watchersPlaySmoothly);
     }
 
-    @Override
-    public void setPictureTarget(PictureSize.Target target) {
-        runs.setPictureTarget(target);
+    private void keep(PictureRoom room) {
+        allowed = room.passable();
+        if (room.maxBitsPerSecond() > 0) maxBits = room.maxBitsPerSecond();
+        roomChanged = false;
     }
 
-    @Override
-    public boolean surroundPending() {
-        return runs.surroundPending();
+    // A watcher who can't show the codec sent moves the room to one they can, at once; a share of the bandwidth
+    // below the version sent moves it to a smaller one once that has lasted the hold.
+    private boolean roomNarrows() {
+        YoutubeStreams.Streams streams = playing;
+        VideoSink sink = runs.videoSink();
+        if (streams == null || sink == null || !runs.runPassesThrough()) {
+            bitsOver.reset();
+            return false;
+        }
+        int height = streams.videoHeight();
+        VideoCodec codec = streams.picture().codec();
+        Set<VideoCodec> shown = sink.watchersShow(PictureSize.sixteenByNineWidth(height), height);
+        if (codec != null && codec != VideoCodec.H264 && !shown.contains(codec)) {
+            Set<VideoCodec> narrowed = EnumSet.copyOf(allowed == null || allowed.isEmpty()
+                    ? EnumSet.allOf(VideoCodec.class) : allowed);
+            narrowed.retainAll(shown);
+            narrowed.remove(codec);
+            if (narrowed.isEmpty()) narrowed.add(VideoCodec.H264);
+            allowed = narrowed;
+            roomChanged = true;
+            LOGGER.info("YouTube video {} moves from {} to a picture every viewer can show, until the "
+                    + "next video.", trackInfo.identifier, codec.label());
+            return true;
+        }
+        long budget = sink.bandwidthKbps() * 1000;
+        long rate = streams.picture().bitsPerSecond();
+        if (!bitsOver.held(budget > 0 && rate > budget, System.nanoTime())) return false;
+        maxBits = budget;
+        roomChanged = true;
+        LOGGER.info("YouTube video {} moves to a smaller version, so its viewers together stay within the "
+                + "server's video bandwidth.", trackInfo.identifier);
+        return true;
     }
 
     @Override
     public PictureRetake pictureRetake() {
-        FfmpegRuns.Step step = runs.judgePace();
-        if (step == FfmpegRuns.Step.SMALLER) return PictureRetake.SEEK;
-        if (step == FfmpegRuns.Step.NO_PICTURE) {
-            runs.giveCopyUp();
-            return PictureRetake.NONE;
+        CopyRuns.Step step = runs.judgePace();
+        if (step == CopyRuns.Step.SMALLER || step == CopyRuns.Step.LARGER || roomNarrows()) {
+            return PictureRetake.SEEK;
         }
-        VideoSink sink = runs.videoSink();
-        boolean showing = sink != null && sink.hasScreens() && sink.wantsPicture();
-        if (awaitingScreen && showing) return PictureRetake.REPLAY;
-        return awaitingPlace && showing && runs.takePlace() ? PictureRetake.REPLAY : PictureRetake.NONE;
+        return runs.ownPathRetake(step, true, () -> new Streamed(sourceManager.streaming().resolve(sourceManager,
+                trackInfo.identifier, runs.formatHeight(), false, null, room(runs.formatHeight())), null, false));
     }
 
     @Override
     public void process(LocalAudioTrackExecutor executor) throws Exception {
         YoutubeVideoSourceManager.Streaming streaming = sourceManager.streaming();
-        if (trackInfo.isStream || !streaming.ffmpegAvailable()) {
+        if (trackInfo.isStream) {
             play(executor, streaming, null);
             return;
         }
         List<YoutubeAudioTracks.Track> known = streaming.audioTracksKept(sourceManager, trackInfo.identifier);
         if (known == null && audio.wanted()) {
-            known = streaming.audioTracks(sourceManager, trackInfo.identifier, getUserData());
+            known = streaming.audioTracks(sourceManager, trackInfo.identifier);
         }
         if (known != null) {
             play(executor, streaming, offer(known));
@@ -172,14 +202,9 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements VideoC
             playSoundOnly(executor, streaming, dub);
             return;
         }
-        boolean ffmpeg = streaming.ffmpegAvailable();
         if (runs.isStopped()) return;
         if (!sink.hasScreens()) {
-            if (!ffmpeg) {
-                playSoundOnly(executor);
-                return;
-            }
-            awaitingScreen = true;
+            runs.awaitScreen();
             if (dub != null) {
                 playDub(executor, streaming, dub);
                 return;
@@ -187,57 +212,52 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements VideoC
             super.process(executor);
             return;
         }
-        if (!ffmpeg) {
-            LOGGER.info("Soundstage: YouTube video {} plays with sound only: ffmpeg is not available.",
-                    trackInfo.identifier);
-            SoundOnlyFallbacks.report(trackInfo.identifier, "ffmpeg is not available");
-            playSoundOnly(executor);
-            return;
-        }
         if (runs.pictureGivenUp()) {
-            playSoundOnly(executor, streaming, dub);
-            return;
-        }
-        if (!runs.takePlace()) {
-            LOGGER.info("Soundstage: YouTube video {} plays with sound only for now: this server has no room for "
-                    + "another picture yet; its picture comes when there is.", trackInfo.identifier);
-            awaitingPlace = true;
             playSoundOnly(executor, streaming, dub);
             return;
         }
         YoutubeStreams.Streams streams;
         try {
-            streams = streaming.resolve(sourceManager, trackInfo.identifier, runs.formatHeight(), getUserData(),
-                    runs.surroundWanted(), dub);
+            PictureRoom room = room(runs.formatHeight());
+            streams = streaming.resolve(sourceManager, trackInfo.identifier, runs.formatHeight(),
+                    runs.surroundWanted(), dub, room);
+            keep(room);
         } catch (IOException e) {
             if (runs.isStopped()) return;
-            LOGGER.warn("Soundstage: YouTube video {} plays with sound only: no client gave its picture and its "
+            LOGGER.warn("YouTube video {} plays with sound only: no client gave its picture and its "
                     + "sound as separate streams ({}).", trackInfo.identifier, e.getMessage());
-            SoundOnlyFallbacks.report(trackInfo.identifier,
-                    "no client gave its picture and its sound as separate streams (" + e.getMessage() + ")");
             playSoundOnly(executor, streaming, dub);
             return;
         }
         if (runs.isStopped()) return;
-        LOGGER.info("Soundstage: YouTube video {} plays its picture through ffmpeg: {} lines from {}.",
+        Streamed picture = new Streamed(streams, dub, false);
+        if (!runs.takePlace(picture)) {
+            LOGGER.info("YouTube video {} plays with sound only for now: this server has no room for "
+                    + "another picture yet; its picture comes when there is.", trackInfo.identifier);
+            runs.awaitPlace();
+            runs.noPictureBecause(runs.refusalReason());
+            playSoundOnly(executor, streaming, dub);
+            return;
+        }
+        LOGGER.info("YouTube video {} plays its picture: {} lines from {}.",
                 trackInfo.identifier, streams.videoHeight(), streams.client());
         startCaptions(streaming, streams);
 
         Throwable failure;
         try {
-            runs.play(executor, new Streamed(streams, dub, false));
+            runs.play(executor, picture);
             return;
         } catch (Exception | LinkageError e) {
             failure = e;
         }
         if (runs.isStopped()) return;
-        long resumeAt = runs.resumePosition(executor);
-        String why = reasons(failure);
-        LOGGER.warn("Soundstage: YouTube video {} plays on with sound only, from {} ms: {}", trackInfo.identifier,
-                resumeAt, why);
-        SoundOnlyFallbacks.report(trackInfo.identifier, why);
+        runs.playOnWithoutPicture(executor, failure);
         runs.abandonPicture();
-        if (resumeAt > 0) executor.setPosition(resumeAt);
+        // youtube-source's own path plays the original only, so a chosen track goes on as a sound-only copy.
+        if (dub != null) {
+            playDub(executor, streaming, dub);
+            return;
+        }
         super.process(executor);
     }
 
@@ -262,16 +282,14 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements VideoC
             }
 
             @Override
-            public void start(String key, Consumer<CueTrack> deliver,
-                              BooleanSupplier wanted) {
-                tracks.stream().filter(track -> captionKey(track).equals(key)).findFirst().ifPresent(track ->
-                        FfmpegMediaTrack.SUBTITLE_EXECUTOR.execute(() -> {
-                            if (runs.isStopped() || !wanted.getAsBoolean()) return;
-                            CueTrack cues = streaming.captions(sourceManager, track, trackInfo.identifier);
-                            if (!cues.cues().isEmpty() && !runs.isStopped() && wanted.getAsBoolean()) {
-                                deliver.accept(cues);
-                            }
-                        }));
+            public void extract(String key, CueSink deliver, BooleanSupplier wanted) {
+                tracks.stream().filter(track -> captionKey(track).equals(key)).findFirst().ifPresent(track -> {
+                    if (runs.isStopped() || !wanted.getAsBoolean()) return;
+                    CueTrack cues = streaming.captions(sourceManager, track, trackInfo.identifier);
+                    if (!cues.cues().isEmpty() && !runs.isStopped() && wanted.getAsBoolean()) {
+                        deliver.accept(cues);
+                    }
+                });
             }
         });
     }
@@ -310,19 +328,7 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements VideoC
         return new YoutubeVideoTrack(trackInfo, sourceManager);
     }
 
-    private static String reasons(Throwable failure) {
-        Throwable first = failure instanceof FriendlyException && failure.getCause() != null
-                ? failure.getCause() : failure;
-        StringBuilder text = new StringBuilder();
-        for (Throwable at = first; at != null && text.length() < 600; at = at.getCause()) {
-            if (!text.isEmpty()) text.append(" <- ");
-            text.append(at.getMessage() == null ? at.getClass().getSimpleName() : at.getMessage());
-            if (at.getCause() == at) break;
-        }
-        return FfmpegCommand.withoutUrls(text.toString());
-    }
-
-    private final class Streamed implements FfmpegRuns.Source {
+    private final class Streamed implements CopyRuns.Source {
         private final String name = "YouTube video " + trackInfo.identifier;
         private final YoutubeVideoSourceManager.Streaming streaming = sourceManager.streaming();
         private final YoutubeAudioTracks.Track dub;
@@ -343,42 +349,61 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements VideoC
         }
 
         private YoutubeStreams.Streams resolveStreams(int formatHeight) throws IOException {
-            return soundOnly
-                    ? streaming.resolveSound(sourceManager, trackInfo.identifier, getUserData(),
-                            runs.surroundWanted(), dub)
-                    : streaming.resolve(sourceManager, trackInfo.identifier, formatHeight, getUserData(),
-                            runs.surroundWanted(), dub);
+            if (soundOnly) {
+                return streaming.resolveSound(sourceManager, trackInfo.identifier, runs.surroundWanted(), dub);
+            }
+            PictureRoom room = room(formatHeight);
+            YoutubeStreams.Streams resolved = streaming.resolve(sourceManager, trackInfo.identifier, formatHeight,
+                    runs.surroundWanted(), dub, room);
+            keep(room);
+            return resolved;
         }
 
         @Override
-        public Ffmpeg.Transcode start(long startMillis, FfmpegRuns.Sizing sizing, boolean surround, boolean picture)
+        public CopyRun start(long startMillis, CopyRuns.Sizing sizing, boolean surround, boolean picture)
                 throws IOException {
-            if (soundOnly) {
-                try {
-                    return streaming.startSound(streams, name, startMillis);
-                } catch (IOException e) {
-                    Ffmpeg.forget();
-                    throw new IOException("ffmpeg could not be started", e);
-                }
+            if (!soundOnly) {
+                resolveFor(sizing.formatHeight());
+                playing = streams;
             }
-            int formatHeight = sizing.formatHeight();
-            if (formatHeight != streams.chosenFor() && resolutions < MAX_RESOLUTIONS) {
-                resolutions++;
-                try {
-                    streams = resolveStreams(formatHeight);
-                    soundAtResolution = runs.copiesWithSound();
-                } catch (IOException e) {
-                    LOGGER.debug("Soundstage: YouTube video {} keeps its {}-line stream: {}", trackInfo.identifier,
-                            streams.videoHeight(), e.getMessage());
-                }
+            VideoCodec codec = soundOnly ? null : streams.picture().codec();
+            boolean passes = picture && !soundOnly && runs.runPassesThrough() && codec != null;
+            if (passes) runs.tellPassingThrough(PictureSize.sixteenByNineWidth(streams.videoHeight()),
+                    streams.videoHeight());
+            if (passes || !picture || soundOnly) {
+                return moduleRelayed(passes ? streams : streams.withoutPicture(), passes);
             }
             PictureSize.Copy size = sizing.copy(PictureSize.sixteenByNineWidth(streams.videoHeight()),
                     streams.videoHeight());
+            return runs.copying(this, moduleRelayed(streams, true), size);
+        }
+
+        private CopyRun moduleRelayed(YoutubeStreams.Streams resolved, boolean picture) throws IOException {
+            YoutubeFiles files = YoutubeFiles.open(sourceManager::getInterface, resolved, name);
             try {
-                return streaming.start(streams, name, startMillis, size);
+                return streaming.startModule(files, name, picture).owning(files);
+            } catch (RuntimeException e) {
+                files.close();
+                throw e;
+            }
+        }
+
+        // Resolved before the run is planned, so a room moved to another codec or version is planned as what it sends.
+        @Override
+        public void prepare() {
+            if (!soundOnly) resolveFor(runs.formatHeight());
+        }
+
+        private void resolveFor(int formatHeight) {
+            if ((formatHeight == streams.chosenFor() && !roomChanged) || resolutions >= MAX_RESOLUTIONS) return;
+            resolutions++;
+            try {
+                streams = resolveStreams(formatHeight);
+                soundAtResolution = runs.copiesWithSound();
             } catch (IOException e) {
-                Ffmpeg.forget();
-                throw new IOException("ffmpeg could not be started", e);
+                roomChanged = false;
+                LOGGER.debug("YouTube video {} keeps its {}-line stream: {}", trackInfo.identifier,
+                        streams.videoHeight(), e.getMessage());
             }
         }
 
@@ -388,42 +413,53 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements VideoC
         }
 
         @Override
+        public int pictureLines() {
+            return soundOnly ? 0 : streams.videoHeight();
+        }
+
+        // Passed on by the media module, which decodes a 5.1 sound itself too.
+        @Override
+        public Plan.Source planSource() {
+            VideoCodec codec = soundOnly ? null : streams.picture().codec();
+            return new Plan.Source(pictureLines(), codec, false, VideoStream.Transfer.SDR);
+        }
+
+        @Override
         public boolean hasVideo() {
             return !soundOnly;
         }
 
         @Override
-        public FfmpegRuns.Next ended(FfmpegRuns.RunEnd end) throws IOException {
-            boolean failed = end.exit() != 0 && end.exit() != -1;
-            if (end.certificateRefused() && !end.producedSound()) {
-                throw new IOException(CERTIFICATE_REFUSED);
+        public Passthrough.Decision passthrough() {
+            VideoSink sink = runs.videoSink();
+            if (soundOnly || sink == null) return null;
+            YoutubeStreams.PictureFormat format = streams.picture();
+            VideoCodec codec = format.codec();
+            if (codec == null) {
+                return Passthrough.Decision.copy("its picture is " + (format.codecs().isEmpty() ? "of an unknown kind"
+                        : format.codecs()) + ", which is not passed through yet");
             }
+            int height = streams.videoHeight();
+            MediaProbe probe = new MediaProbe(trackInfo.length, true, true, height, format.frameRate(), List.of(),
+                    VideoColour.UNSTATED, List.of(), PictureSize.sixteenByNineWidth(height), null,
+                    new MediaProbe.VideoFormat(codec.ffmpegName(), "yuv420p", format.bitsPerSecond(), -1));
+            return sink.passthrough(probe, true);
+        }
+
+        @Override
+        public CopyRuns.Next ended(CopyRuns.RunEnd end) throws IOException {
             if (end.producedSound()) {
-                if (!stopsShort(end.soundEndMillis())) {
-                    if (failed) {
-                        LOGGER.warn("Soundstage: ffmpeg exited {} at the end of YouTube video {}.", end.exit(),
-                                trackInfo.identifier);
-                    }
-                    return FfmpegRuns.Next.END;
-                }
-                resolveAgain("its sound stopped at " + end.soundEndMillis() + " ms of " + trackInfo.length
-                        + " (ffmpeg exit " + end.exit() + ")");
-                return FfmpegRuns.Next.CONTINUE;
+                if (!CopyRuns.stopsShort(trackInfo.length, end.soundEndMillis())) return CopyRuns.Next.END;
+                resolveAgain("its sound stopped at " + end.soundEndMillis() + " ms of " + trackInfo.length);
+                return CopyRuns.Next.CONTINUE;
             }
-            if (!failed && !stopsShort(end.startMillis())) {
-                return FfmpegRuns.Next.END;
-            }
-            String why = "a copy from " + end.startMillis() + " ms played nothing (ffmpeg exit " + end.exit() + ")";
+            if (!CopyRuns.stopsShort(trackInfo.length, end.startMillis())) return CopyRuns.Next.END;
+            String why = "a copy from " + end.startMillis() + " ms played nothing";
             if (runs.copiesWithSound() == soundAtResolution) {
                 throw new IOException(why + ", from streams that had not played");
             }
             resolveAgain(why);
-            return FfmpegRuns.Next.AGAIN;
-        }
-
-        private boolean stopsShort(long atMillis) {
-            long length = trackInfo.length;
-            return length != Units.DURATION_MS_UNKNOWN && atMillis < length - SHORT_END_MARGIN_MILLIS;
+            return CopyRuns.Next.AGAIN;
         }
 
         private void resolveAgain(String why) throws IOException {
@@ -433,7 +469,7 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements VideoC
             resolutions++;
             streams = resolveStreams(runs.formatHeight());
             soundAtResolution = runs.copiesWithSound();
-            LOGGER.info("Soundstage: YouTube video {}: {}; its streams were resolved again, from {}.",
+            LOGGER.info("YouTube video {}: {}; its streams were resolved again, from {}.",
                     trackInfo.identifier, why, streams.client());
         }
     }

@@ -1,19 +1,16 @@
 package com.nachtraben.soundstage.block;
 
-import com.mojang.serialization.MapCodec;
+import com.nachtraben.soundstage.core.link.MemberEntry;
+import com.nachtraben.soundstage.audio.ReceiverDirectory;
 import com.nachtraben.soundstage.audio.AudioManagerState;
-import com.nachtraben.soundstage.block.speaker.SpeakerBlockEntity;
 import com.nachtraben.soundstage.block.speaker.SpeakerFinish;
 import com.nachtraben.soundstage.client.SoundstageClientInit;
 import com.nachtraben.soundstage.core.PlacementFacing;
-import com.nachtraben.soundstage.item.SpeakerLinkItem;
 import com.nachtraben.soundstage.registry.ModBlockEntities;
 import com.nachtraben.soundstage.util.ItemData;
-import com.nachtraben.soundstage.util.ItemUse;
-import com.nachtraben.soundstage.util.PlayerMessage;
 import com.nachtraben.soundstage.util.WorldAccess;
+import dev.armadeus.armalib.platform.block.UseResult;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
@@ -25,9 +22,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -42,7 +37,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 
-public class ReceiverBlock extends BaseEntityBlock {
+public class ReceiverBlock extends SoundstageEntityBlock {
     public static final IntegerProperty ROTATION = BlockStateProperties.ROTATION_16;
     protected static final VoxelShape SHAPE = Block.box(0, 0, 0, 16, 6, 16);
 
@@ -51,16 +46,8 @@ public class ReceiverBlock extends BaseEntityBlock {
         return SHAPE;
     }
 
-    //? if >=1.20.3 && <26.3 {
-    public static final MapCodec<ReceiverBlock> CODEC = simpleCodec(ReceiverBlock::new);
-    @Override
-    protected MapCodec<? extends BaseEntityBlock> codec() {
-        return CODEC;
-    }
-    //?}
-
     public ReceiverBlock(Properties properties) {
-        super(properties);
+        super(properties, ReceiverBlock::new);
         this.registerDefaultState(this.stateDefinition.any().setValue(ROTATION, 0));
     }
 
@@ -81,15 +68,6 @@ public class ReceiverBlock extends BaseEntityBlock {
         return ModBlockEntities.RECEIVER_BLOCK_ENTITY.get().create(pos, state);
     }
 
-    @Override
-    public RenderShape getRenderShape(BlockState state) {
-        //? if >=1.21.11 {
-        /*return RenderShape.INVISIBLE;
-        *///?} else {
-        return RenderShape.ENTITYBLOCK_ANIMATED;
-        //?}
-    }
-
     @Nullable
     @Override
     public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state,
@@ -99,22 +77,7 @@ public class ReceiverBlock extends BaseEntityBlock {
     }
 
     @Override
-    //? if >=1.21.11 {
-    /*protected net.minecraft.world.item.ItemStack getCloneItemStack(net.minecraft.world.level.LevelReader level,
-                                                                   BlockPos pos, BlockState state,
-                                                                   boolean includeData) {
-    *///?} else if >=1.20.5 {
-    public ItemStack getCloneItemStack(net.minecraft.world.level.LevelReader level,
-                                                                BlockPos pos, BlockState state) {
-    //?} else {
-    /*public net.minecraft.world.item.ItemStack getCloneItemStack(net.minecraft.world.level.BlockGetter level,
-                                                                BlockPos pos, BlockState state) {
-    *///?}
-        //? if >=1.21.11 {
-        /*net.minecraft.world.item.ItemStack stack = super.getCloneItemStack(level, pos, state, includeData);
-        *///?} else {
-        ItemStack stack = super.getCloneItemStack(level, pos, state);
-        //?}
+    protected ItemStack cloneItem(ItemStack stack, BlockGetter level, BlockPos pos, BlockState state) {
         if (level.getBlockEntity(pos) instanceof ReceiverBlockEntity receiver) {
             ItemData.setFinish(stack, receiver.getFinish());
         }
@@ -129,6 +92,7 @@ public class ReceiverBlock extends BaseEntityBlock {
             BlockEntity entity = level.getBlockEntity(pos);
             if (entity instanceof ReceiverBlockEntity receiver) {
                 receiver.setOwnerUUID(player.getUUID());
+                ReceiverDirectory.placed(level, pos, player.getUUID());
                 //? if <1.20.5 {
                 /*var carried = com.nachtraben.soundstage.util.ItemData.finish(stack);
                 if (carried != null) receiver.setFinish(carried);
@@ -137,43 +101,31 @@ public class ReceiverBlock extends BaseEntityBlock {
         }
     }
 
-    //? if >=1.20.5 {
     @Override
-    //?}
-    //? if >=1.21.11 || <1.20.5 {
-    /*protected InteractionResult useItemOn(net.minecraft.world.item.ItemStack stack,
-    *///?} else {
-    protected net.minecraft.world.ItemInteractionResult useItemOn(ItemStack stack,
-    //?}
-            BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand,
-            BlockHitResult hit) {
-        var skip = ItemUse.PASS;
+    protected UseResult useWithItem(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player,
+            InteractionHand hand, BlockHitResult hit) {
+        var skip = UseResult.PASS;
         if (!(stack.getItem() instanceof BlockItem blockItem)
                 || !SpeakerFinish.isCasingMaterial(blockItem.getBlock())
                 || !(level.getBlockEntity(pos) instanceof ReceiverBlockEntity receiver)) {
             return skip;
         }
         if (level.isClientSide()) {
-            return ItemUse.SUCCESS;
+            return UseResult.SUCCESS;
         }
-        if (!receiver.mayControl(player)) {
-            PlayerMessage.actionBar(player,
-                    Component.literal("Receiver is locked!"));
-            return ItemUse.CONSUME;
+        if (LinkLock.refusesClick(level, player, pos, pos, LinkLock.NONE, ClickEdit.BUILDS)) {
+            return UseResult.CONSUME;
         }
         receiver.setFinish(receiver.getFinish().withCasing(blockItem.getBlock()));
         level.playSound(null, pos, blockItem.getBlock().defaultBlockState().getSoundType().getPlaceSound(),
                 SoundSource.BLOCKS, 1.0f, 0.9f);
-        return ItemUse.SUCCESS;
+        return UseResult.SUCCESS;
     }
 
-    //? if >=1.20.5 {
     @Override
-    //?}
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player,
             BlockHitResult hitResult) {
-        if (player.getMainHandItem().getItem() instanceof SpeakerLinkItem
-                || player.getOffhandItem().getItem() instanceof SpeakerLinkItem) {
+        if (holdsLinkTool(player)) {
             return InteractionResult.PASS;
         }
         BlockEntity entity = level.getBlockEntity(pos);
@@ -183,59 +135,32 @@ public class ReceiverBlock extends BaseEntityBlock {
         return InteractionResult.SUCCESS;
     }
 
-    //? if <1.20.5 {
-    /*@Override
-    public java.util.List<net.minecraft.world.item.ItemStack> getDrops(BlockState state,
-            net.minecraft.world.level.storage.loot.LootParams.Builder params) {
-        java.util.List<net.minecraft.world.item.ItemStack> drops = super.getDrops(state, params);
-        if (params.getOptionalParameter(
-                net.minecraft.world.level.storage.loot.parameters.LootContextParams.BLOCK_ENTITY)
-                instanceof ReceiverBlockEntity receiver) {
-            for (net.minecraft.world.item.ItemStack drop : drops) {
-                if (drop.is(asItem())) com.nachtraben.soundstage.util.ItemData.setFinish(drop, receiver.getFinish());
-            }
-        }
-        return drops;
+    @Override
+    protected void writeDroppedItem(ItemStack drop, BlockEntity blockEntity) {
+        if (blockEntity instanceof ReceiverBlockEntity receiver) ItemData.setFinish(drop, receiver.getFinish());
     }
-    *///?}
 
-    //? if <1.20.5 {
-    /*@Override
-    public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player,
-                                 net.minecraft.world.InteractionHand hand, BlockHitResult hit) {
-        return com.nachtraben.soundstage.util.ItemUse.use(this::useItemOn, this::useWithoutItem, state, level, pos,
-                player, hand, hit);
+    @Override
+    protected void removed(Level level, BlockPos pos) {
+        onReceiverRemoved(level, pos);
     }
-    *///?}
 
     public static void onReceiverRemoved(Level level, BlockPos pos) {
         if (!(level instanceof ServerLevel serverLevel)) return;
+        ReceiverDirectory.removed(level, pos);
         AudioManagerState.removePlayer(pos, serverLevel);
         unlinkSpeakers(level, pos);
         unlinkScreens(level, pos);
     }
 
-    //? if <1.21.11 {
-    @Override
-    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean isMoving) {
-        if (!state.is(newState.getBlock())) {
-            onReceiverRemoved(level, pos);
-            super.onRemove(state, level, pos, newState, isMoving);
-        }
-    }
-    //?}
-
     private static void unlinkSpeakers(Level level, BlockPos pos) {
         if (!(level.getBlockEntity(pos) instanceof ReceiverBlockEntity cbe)) return;
-        for (BlockPos speakerPos : new ArrayList<>(cbe.getSpeakers())) {
-            if (WorldAccess.blockEntityIfLoaded(level, speakerPos)
-                    instanceof SpeakerBlockEntity speaker
-                    && pos.equals(speaker.getReceiverPos())) {
-                speaker.setReceiverPos(null);
-                level.sendBlockUpdated(speakerPos, speaker.getBlockState(), speaker.getBlockState(), 3);
-            }
+        for (MemberEntry member : cbe.members().members()) {
+            if (!member.audio()) continue;
+            SpeakerEndpoint speaker = SpeakerEndpoint.at(level, BlockPos.of(member.pos()));
+            if (SpeakerEndpoint.names(speaker, pos)) speaker.relink(null);
         }
-        cbe.getSpeakers().clear();
+        cbe.clearSpeakers();
         cbe.setChanged();
     }
 
@@ -248,7 +173,7 @@ public class ReceiverBlock extends BaseEntityBlock {
                 screen.setReceiverPos(null);
             }
         }
-        cbe.getScreens().clear();
+        cbe.clearScreens();
         cbe.setChanged();
     }
 }

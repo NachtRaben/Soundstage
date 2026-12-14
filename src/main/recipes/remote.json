@@ -1,4 +1,5 @@
 {
+  "unlock": "minecraft:copper_ingot",
   "type": "minecraft:crafting_shaped",
   "category": "equipment",
   "key": {

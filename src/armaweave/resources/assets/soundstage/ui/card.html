@@ -1,0 +1,18 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="fonts.css">
+    <link rel="stylesheet" href="reset.css">
+    <link rel="stylesheet" href="card.css">
+</head>
+<body>
+<div class="card" style="{back}">
+    <img each="p in pictures" class="pic" style="{p.style}" src="{p.src}">
+    <div each="b in boxes" class="box" style="{b.style}"></div>
+    <div each="t in texts" class="text" style="{t.style}">
+        <div each="i in t.items" class="item" style="{i.style}"><span class="dot" style="{i.dot}"></span><span class="clamp" style="{i.clamp}">{i.text}</span><span class="tail">{i.tail}</span></div>
+    </div>
+</div>
+</body>
+</html>

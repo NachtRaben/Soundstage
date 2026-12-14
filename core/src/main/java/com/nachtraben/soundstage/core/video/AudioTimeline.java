@@ -1,16 +1,17 @@
 package com.nachtraben.soundstage.core.video;
 
-import com.nachtraben.soundstage.core.OpusCodec;
+import com.nachtraben.soundstage.core.AudibleClock;
 
 import java.util.ArrayDeque;
 import java.util.Iterator;
 
 public final class AudioTimeline {
 
-    public static final double FRAME_MILLIS = 20.0;
+    private static final int SAMPLE_RATE = 48_000;
 
-    public static final double CODEC_DELAY_MILLIS = OpusCodec.LOOKAHEAD_SAMPLES
-            * 1000.0 / OpusCodec.SAMPLE_RATE;
+    public static final int LOOKAHEAD_SAMPLES = SAMPLE_RATE / 400 + SAMPLE_RATE / 250;
+
+    public static final double CODEC_DELAY_MILLIS = LOOKAHEAD_SAMPLES * 1000.0 / SAMPLE_RATE;
 
     static final long BREAK_TOLERANCE_MILLIS = 30;
 
@@ -18,7 +19,7 @@ public final class AudioTimeline {
 
     private record Segment(long startSequence, long startMillis) {
         double millisAt(double sequence) {
-            return startMillis + (sequence - startSequence) * FRAME_MILLIS;
+            return startMillis + (sequence - startSequence) * AudibleClock.FRAME_MILLIS;
         }
     }
 

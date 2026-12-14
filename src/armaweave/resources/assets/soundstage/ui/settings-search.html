@@ -1,0 +1,19 @@
+<html><head><meta charset="utf-8"></head><body>
+<div class="page receiver-settings settings-results scroll">
+    <p class="dim" if="!settings.hits">{$t.gui.soundstage.page.server.no_setting_matches}</p>
+    <section class="tile result" each="h in settings.hits" key="{h.id}" class:needs-receiver="h.shared">
+        <div class="result-head">
+            <span class="chip tag" class:accent="h.yours" title="{h.tag}">{h.tag}</span>
+            <span class="dim place" title="{h.place}">{h.place}</span>
+            <span class="grow"></span>
+            <button class="pill" onclick="settings.show(h.id)">{$t.gui.soundstage.page.settings.show}</button>
+        </div>
+        <include src="setting-row.html" each="r in h.local"></include>
+        <template if="h.custom">
+            <div class="line"><span>{h.title}</span></div>
+            <p class="muted hint" if="h.hint">{h.hint}</p>
+        </template>
+        <include src="server-row.html" each="e in h.remote"></include>
+    </section>
+</div>
+</body></html>

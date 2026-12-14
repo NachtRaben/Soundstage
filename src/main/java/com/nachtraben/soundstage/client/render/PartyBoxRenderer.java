@@ -6,43 +6,55 @@ import com.nachtraben.soundstage.SoundstageInit;
 import com.nachtraben.soundstage.block.IAudioReceiver;
 import com.nachtraben.soundstage.block.PartyBoxBlockEntity;
 import com.nachtraben.soundstage.block.speaker.SpeakerFinish;
+import com.nachtraben.soundstage.core.BlendLayer;
 import com.nachtraben.soundstage.core.KnobSweep;
 import com.nachtraben.soundstage.core.SpeakerGeometry;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import org.joml.Vector3f;
+
+import static com.nachtraben.soundstage.client.render.CabinetRenderer.at;
 
 final class PartyBoxRenderer {
     private PartyBoxRenderer() {}
 
-    static final CabinetRenderer.Layout SLAB = new CabinetRenderer.Layout(2, 0, 2, 14, 16, 6, 1, 0.5f, 0.6f);
-    private static final float BODY_X0 = 2, BODY_X1 = 14, BODY_Y1 = 14, BODY_Z0 = 6, BODY_Z1 = 14;
+    static final CabinetRenderer.Layout SLAB = new CabinetRenderer.Layout(2, 0, 2, 14, 16, 14, 1, 0.75f, 0.6f, 4.6f,
+            14);
+    private static final float BODY_X0 = 2, BODY_X1 = 14, BODY_Y1 = 14, BODY_Z0 = 4.6f, BODY_Z1 = 14;
 
     private static final DriverRenderer.Driver TWEETER =
-            new DriverRenderer.Driver(DriverRenderer.Kind.TWEETER, 8, 13.2f, 1.5f);
+            new DriverRenderer.Driver(DriverRenderer.Kind.HORN_TWEETER, 8, 13.0f, 5.2f, 2.3f);
     private static final DriverRenderer.Driver WOOFER =
-            new DriverRenderer.Driver(DriverRenderer.Kind.WOOFER, 8, 6.0f,
+            new DriverRenderer.Driver(DriverRenderer.Kind.MID_WOOFER, 8, 6.0f,
                     SpeakerGeometry.PARTY_BOX_WOOFER_WIDTH_PX);
     static final CabinetRenderer.Hole[] HOLES = {TWEETER.hole(), WOOFER.hole()};
     static final DriverRenderer.Driver[] DRIVERS = {TWEETER, WOOFER};
+    private static final CabinetRenderer.RearPort[] REAR_PORTS = {
+            new CabinetRenderer.RearPort(8.0f, 9.6f, 1.45f, 4.2f)
+    };
+    private static final CabinetRenderer.InternalBaffle[] INTERNAL_BAFFLES = {
+            new CabinetRenderer.InternalBaffle(2.6f, 11.25f, 2.80f, 13.4f, 11.60f, 13.40f)
+    };
+    private static final CabinetRenderer.WallCutouts WALL_CUTOUTS =
+            new CabinetRenderer.WallCutouts(REAR_PORTS, null, null);
+    private static final CabinetRenderer.ClearShell CLEAR_SHELL = (pose, c, rgb, alpha, light, overlay) ->
+            CabinetRenderer.clearPanes(pose, c, SLAB, WALL_CUTOUTS, rgb, alpha, light, overlay);
 
     private static final int PIPE_SEGMENTS = 64;
     private static final int PIPE_QUAD_STEPS = 2;
     private static final float PIPE_CENTER_X = 8f, PIPE_CENTER_Y = 6.0f;
-    private static final float PIPE_HALF = 4.55f;
-    private static final float PIPE_CORNER = 1.6f;
-    private static final float PIPE_THICKNESS = 0.32f;
+    private static final float PIPE_RADIUS = 4.10f;
+    private static final float PIPE_THICKNESS = 0.28f;
     private static final float PIPE_UNLIT_VALUE = 0.18f;
-    private static final float BLOOM_HALF = PIPE_THICKNESS * 1.9f;
-    private static final float BLOOM_GAIN = 0.85f;
-    private static final float SPILL_HALF = 1.3f;
-    private static final float SPILL_GAIN = 0.3f;
+    private static final float BLOOM_HALF = 0.45f;
+    private static final float BLOOM_GAIN = 0.72f;
+    private static final float SPILL_HALF = 0.85f;
+    private static final float SPILL_GAIN = 0.24f;
     private static final int GLOW_TAPER_PAIRS = 4;
     private static final float GLOW_FLOOR_Y = 1.0f;
     private static final ResourceLocation PIPE_GLOW_TEXTURE =
             ResourceLocation.fromNamespaceAndPath(SoundstageInit.MODID, "textures/block/pipe_glow.png");
-    private static final float PIPE_STRAIGHT = PIPE_HALF - PIPE_CORNER;
-    private static final float PIPE_CORNER_ARC = (float) (Math.PI * PIPE_CORNER / 2.0);
-    private static final float PIPE_PERIMETER = 8f * PIPE_STRAIGHT + 4f * PIPE_CORNER_ARC;
+    private static final float PIPE_PERIMETER = (float) (Math.PI * 2.0 * PIPE_RADIUS);
 
     private static final float DECK_Y = BODY_Y1;
     private static final int PANEL_RGB = 0x1C1D20;
@@ -51,28 +63,25 @@ final class PartyBoxRenderer {
     private static final int POINTER_RGB = 0xE8E0C2;
     private static final int METER_SEGMENTS = 12;
 
-    private record BoxStaticKey(SpeakerFinish finish, boolean grille,
-                                int light, int overlay) {}
+    private record BoxStaticKey(SpeakerFinish finish, boolean grille, int overlay) {}
 
-    private record BoxIdleKey(SpeakerFinish finish, boolean grille,
-                              int light, int overlay) {}
+    private record BoxIdleKey(SpeakerFinish finish, boolean grille, int overlay) {}
 
     private record BoxQuietKey(SpeakerFinish finish, boolean grille,
-                               float volume, int loopMode, boolean shuffle, boolean locked,
-                               int light, int overlay) {}
+                               float volume, int loopMode, boolean shuffle, boolean locked, int overlay) {}
 
-    private static final StaticMesh DECK_MESH = new StaticMesh(64);
-    private static final StaticMesh DECK_GLOW_MESH = new StaticMesh(64);
-    private static final StaticMesh PIPE_MESH = new StaticMesh(96);
-    private static final StaticMesh PIPE_GLOW_MESH = new StaticMesh(96);
+    private static final StaticMesh DECK_MESH = new StaticMesh();
+    private static final StaticMesh DECK_GLOW_MESH = new StaticMesh();
+    private static final StaticMesh PIPE_MESH = new StaticMesh();
+    private static final StaticMesh PIPE_GLOW_MESH = new StaticMesh();
 
     private record DeckKey(float volume, int meterLit, boolean playing, int loopMode, boolean shuffle,
-                           boolean locked, int light, int overlay) {}
+                           boolean locked, int overlay) {}
 
     private record DeckGlowKey(int meterLit, boolean playing, int loopMode, boolean shuffle, boolean locked,
                                int overlay) {}
 
-    private record PipeKey(int litPairs, float z, int light, int overlay) {}
+    private record PipeKey(int litPairs, float z, int overlay) {}
 
     private record PipeGlowKey(int litPairs, float z, int overlay) {}
 
@@ -89,93 +98,119 @@ final class PartyBoxRenderer {
         boolean locked = box.isLocked();
         boolean playing = box.isPlaying();
         boolean clear = finish.isTransparent();
-        float pipeZ = grille ? SLAB.grilleFrontZ() - 0.04f : baffleZ - 0.10f;
+        boolean showDrivers = showsDrivers(finish, grille);
+        float pipeZ = pipeZ(grille);
         float pipeFill = Math.max(level, peak * 0.82f);
         boolean quiet = excursion == 0.0f && litPairs(pipeFill) == 0
                 && meterLit(level) == 0 && !playing;
         if (quiet) {
-            box.renderCache.render(
-                    new BoxQuietKey(finish, grille, volume, loopMode, shuffle, locked, light, overlay),
-                    poseStack, sink,
-                    (scratch, idleSink) -> {
-                        renderStatic(finish, grille, scratch, idleSink, light, overlay);
-                        WooferRenderer.renderFrontDynamic(0.0f, WOOFER.size(), WOOFER.x(), WOOFER.y(),
-                                baffleZ, clear, scratch, idleSink, light, overlay);
-                        idleSink.emit(AtlasSprites.CUTOUT, AtlasSprites.white((pose, consumer) ->
-                                renderDeck(pose, consumer, volume, 0f, false, loopMode, shuffle, locked,
-                                        light, overlay)));
-                        emitPipeStrip(0, pipeZ, idleSink, light, overlay);
-                    });
+            BoxQuietKey quietKey = new BoxQuietKey(finish, grille, volume, loopMode, shuffle, locked, overlay);
+            StaticMesh.shared().render(quietKey, light, poseStack, sink, quietKey, PartyBoxRenderer::buildQuiet);
             renderDeckGlow(0f, false, loopMode, shuffle, locked, poseStack, sink, overlay);
-            if (clear) {
-                CabinetRenderer.renderClearCasing(SLAB, finish, sink, light, overlay);
-                CabinetRenderer.renderWoodBox(finish, BODY_X0, 0, BODY_Z0, BODY_X1, BODY_Y1, BODY_Z1,
-                        sink, light, overlay);
-            }
+            CabinetRenderer.renderClearShell(CLEAR_SHELL, finish, poseStack, sink, light, overlay);
             poseStack.popPose();
             return;
         }
 
         int meterLit = meterLit(level);
-        DECK_MESH.render(new DeckKey(volume, meterLit, playing, loopMode, shuffle, locked, light, overlay),
-                poseStack, sink, (scratch, deckSink) ->
-                        deckSink.emit(AtlasSprites.CUTOUT, AtlasSprites.white((pose, consumer) ->
-                                renderDeck(pose, consumer, volume, level, playing, loopMode, shuffle,
-                                        locked, light, overlay))));
+        DeckKey deckKey = new DeckKey(volume, meterLit, playing, loopMode, shuffle, locked, overlay);
+        DECK_MESH.render(deckKey, light, poseStack, sink, deckKey, PartyBoxRenderer::buildDeck);
         renderDeckGlow(level, playing, loopMode, shuffle, locked, poseStack, sink, overlay);
-        if (excursion == 0.0f) {
-            box.renderCache.render(new BoxIdleKey(finish, grille, light, overlay), poseStack, sink,
-                    (scratch, idleSink) -> {
-                        renderStatic(finish, grille, scratch, idleSink, light, overlay);
-                        WooferRenderer.renderFrontDynamic(0.0f, WOOFER.size(), WOOFER.x(), WOOFER.y(),
-                                baffleZ, clear, scratch, idleSink, light, overlay);
-                    });
+        if (excursion == 0.0f || !showDrivers) {
+            BoxIdleKey idleKey = new BoxIdleKey(finish, grille, overlay);
+            StaticMesh.shared().render(idleKey, light, poseStack, sink, idleKey, PartyBoxRenderer::buildIdle);
         } else {
-            box.renderCache.render(new BoxStaticKey(finish, grille, light, overlay), poseStack, sink,
-                    (scratch, staticSink) -> renderStatic(finish, grille, scratch, staticSink, light, overlay));
-            WooferRenderer.renderFrontDynamic(excursion, WOOFER.size(), WOOFER.x(), WOOFER.y(), baffleZ,
-                    clear, poseStack, sink, light, overlay);
+            BoxStaticKey staticKey = new BoxStaticKey(finish, grille, overlay);
+            StaticMesh.shared().render(staticKey, light, poseStack, sink, staticKey, PartyBoxRenderer::buildBody);
+            WooferRenderer.renderFrontDynamic(WOOFER.wooferStyle(), excursion, WOOFER.size(), WOOFER.x(),
+                    WOOFER.y(),
+                    baffleZ, clear, poseStack, sink, light, overlay);
         }
 
-        if (clear) {
-            CabinetRenderer.renderClearCasing(SLAB, finish, sink, light, overlay);
-            CabinetRenderer.renderWoodBox(finish, BODY_X0, 0, BODY_Z0, BODY_X1, BODY_Y1, BODY_Z1,
-                    sink, light, overlay);
-        }
+        CabinetRenderer.renderClearShell(CLEAR_SHELL, finish, poseStack, sink, light, overlay);
 
         renderPipe(pipeFill, pipeZ, poseStack, sink, light, overlay);
 
         poseStack.popPose();
     }
 
+    private static boolean showsDrivers(SpeakerFinish finish, boolean grille) {
+        return finish.isTransparent() || !grille;
+    }
+
+    private static float pipeZ(boolean grille) {
+        return grille ? SLAB.grilleFrontZ() - 0.04f : SLAB.baffleZ() - 0.24f;
+    }
+
+    // Each bake is built from its key alone, so a frame that finds the bake makes no builder.
+    private static void buildQuiet(PoseStack scratch, GeometrySink sink, BoxQuietKey key, int light) {
+        idleBody(scratch, sink, key.finish(), key.grille(), light, key.overlay());
+        sink.emit(AtlasSprites.CUTOUT, AtlasSprites.white((pose, consumer) ->
+                renderDeck(pose, consumer, key.volume(), 0, false, key.loopMode(), key.shuffle(), key.locked(),
+                        light, key.overlay())));
+        emitPipeStrip(0, pipeZ(key.grille()), sink, light, key.overlay());
+    }
+
+    private static void buildIdle(PoseStack scratch, GeometrySink sink, BoxIdleKey key, int light) {
+        idleBody(scratch, sink, key.finish(), key.grille(), light, key.overlay());
+    }
+
+    private static void idleBody(PoseStack scratch, GeometrySink sink, SpeakerFinish finish, boolean grille,
+                                 int light, int overlay) {
+        renderStatic(finish, grille, scratch, sink, light, overlay);
+        if (showsDrivers(finish, grille)) {
+            WooferRenderer.renderFrontDynamic(WOOFER.wooferStyle(), 0.0f, WOOFER.size(), WOOFER.x(), WOOFER.y(),
+                    SLAB.baffleZ(), finish.isTransparent(), scratch, sink, light, overlay);
+        }
+    }
+
+    private static void buildBody(PoseStack scratch, GeometrySink sink, BoxStaticKey key, int light) {
+        renderStatic(key.finish(), key.grille(), scratch, sink, light, key.overlay());
+    }
+
+    private static void buildDeck(PoseStack scratch, GeometrySink sink, DeckKey key, int light) {
+        sink.emit(AtlasSprites.CUTOUT, AtlasSprites.white((pose, consumer) ->
+                renderDeck(pose, consumer, key.volume(), key.meterLit(), key.playing(), key.loopMode(),
+                        key.shuffle(), key.locked(), light, key.overlay())));
+    }
+
     private static void renderStatic(SpeakerFinish finish, boolean grille,
                                      PoseStack poseStack, GeometrySink sink, int light, int overlay) {
-        CabinetRenderer.render(SLAB, finish, grille, HOLES, poseStack, sink, light, overlay);
-        if (!finish.isTransparent()) {
-            CabinetRenderer.renderWoodBox(finish, BODY_X0, 0, BODY_Z0, BODY_X1, BODY_Y1, BODY_Z1,
-                    sink, light, overlay);
+        boolean clear = finish.isTransparent();
+        CabinetRenderer.render(SLAB, finish, grille, HOLES, WALL_CUTOUTS, poseStack, sink, light, overlay);
+        if (!clear) {
+            CabinetRenderer.renderWoodBoxWithRearPorts(finish, BODY_X0, 0, BODY_Z0, BODY_X1, BODY_Y1, BODY_Z1,
+                    REAR_PORTS, sink, light, overlay);
         }
 
+        boolean showDrivers = clear || !grille;
         float baffleZ = SLAB.baffleZ();
         sink.emit(AtlasSprites.CUTOUT, AtlasSprites.white((pose, consumer) -> {
-            DriverRenderer.tweeter(TWEETER, baffleZ, pose, consumer, light, overlay);
+            if (showDrivers) {
+                DriverRenderer.tweeter(TWEETER, baffleZ, clear, pose, consumer, light, overlay);
+            }
+            CabinetRenderer.renderInternalBaffles(INTERNAL_BAFFLES, SLAB, clear, pose, consumer, light, overlay);
+            CabinetRenderer.renderRearHardware(BODY_Z1, REAR_PORTS, 8.0f, 3.6f,
+                    CabinetRenderer.PlateKind.ACTIVE_PARTY_AMP, clear, pose, consumer, light, overlay);
             renderHandles(pose, consumer, light, overlay);
         }));
-        WooferRenderer.renderFrontStatic(WOOFER.size(), WOOFER.x(), WOOFER.y(), baffleZ,
-                finish.isTransparent(), poseStack, sink, light, overlay);
+        if (showDrivers) {
+            WooferRenderer.renderFrontStatic(WOOFER.wooferStyle(), WOOFER.size(), WOOFER.x(), WOOFER.y(), baffleZ,
+                    clear, poseStack, sink, light, overlay);
+        }
     }
 
     private static void deckKey(PoseStack.Pose pose, VertexConsumer c, float cx, float cz, boolean latched,
                                 float top, int light, int overlay) {
         float hx = 0.85f, hz = 0.6f;
         float rise = latched ? 0.10f : 0.22f;
-        box(pose, c, cx - hx - 0.14f, top, cz - hz - 0.14f, cx + hx + 0.14f, top + 0.02f, cz + hz + 0.14f,
+        Mesh.emitBoxUnits(pose, c, cx - hx - 0.14f, top, cz - hz - 0.14f, cx + hx + 0.14f, top + 0.02f, cz + hz + 0.14f,
                 0x151618, light, overlay);
-        box(pose, c, cx - hx, top, cz - hz, cx + hx, top + rise, cz + hz,
+        Mesh.emitBoxUnits(pose, c, cx - hx, top, cz - hz, cx + hx, top + rise, cz + hz,
                 latched ? 0x5E6368 : 0x8C9197, light, overlay);
-        box(pose, c, cx - hx + 0.16f, top + rise, cz - hz + 0.12f, cx + hx - 0.16f, top + rise + 0.02f,
+        Mesh.emitBoxUnits(pose, c, cx - hx + 0.16f, top + rise, cz - hz + 0.12f, cx + hx - 0.16f, top + rise + 0.02f,
                 cz + hz - 0.12f, latched ? 0x9A9FA4 : 0xD6DADE, light, overlay);
-        box(pose, c, cx - 0.36f, top + rise + 0.02f, cz + hz - 0.34f, cx + 0.36f, top + rise + 0.04f,
+        Mesh.emitBoxUnits(pose, c, cx - 0.36f, top + rise + 0.02f, cz + hz - 0.34f, cx + 0.36f, top + rise + 0.04f,
                 cz + hz - 0.14f, latched ? 0x6CFF7A : 0x24402A,
                 latched ? RenderLight.FULL_BRIGHT : light, overlay);
     }
@@ -196,9 +231,12 @@ final class PartyBoxRenderer {
 
     private static void renderPipeStrip(float fill, float z, PoseStack poseStack, GeometrySink sink,
                                         int light, int overlay) {
-        int litPairs = litPairs(fill);
-        PIPE_MESH.render(new PipeKey(litPairs, z, light, overlay), poseStack, sink,
-                (scratch, pipeSink) -> emitPipeStrip(litPairs, z, pipeSink, light, overlay));
+        PipeKey key = new PipeKey(litPairs(fill), z, overlay);
+        PIPE_MESH.render(key, light, poseStack, sink, key, PartyBoxRenderer::buildPipe);
+    }
+
+    private static void buildPipe(PoseStack scratch, GeometrySink sink, PipeKey key, int light) {
+        emitPipeStrip(key.litPairs(), key.z(), sink, light, key.overlay());
     }
 
     private static void emitPipeStrip(int litPairs, float z, GeometrySink sink, int light, int overlay) {
@@ -216,8 +254,13 @@ final class PartyBoxRenderer {
     private static void renderPipeGlow(float fill, float z, PoseStack poseStack, GeometrySink sink, int overlay) {
         int litPairs = litPairs(fill);
         if (litPairs == 0) return;
-        PIPE_GLOW_MESH.renderBlended(new PipeGlowKey(litPairs, z, overlay), poseStack, sink,
-                (scratch, glowSink) -> emitPipeGlow(litPairs, z, glowSink, overlay));
+        PipeGlowKey key = new PipeGlowKey(litPairs, z, overlay);
+        PIPE_GLOW_MESH.renderBlended(BlendLayer.OVER, key, RenderLight.FULL_BRIGHT, poseStack, sink, key,
+                PartyBoxRenderer::buildPipeGlow);
+    }
+
+    private static void buildPipeGlow(PoseStack scratch, GeometrySink sink, PipeGlowKey key, int light) {
+        emitPipeGlow(key.litPairs(), key.z(), sink, key.overlay());
     }
 
     private static void emitPipeGlow(int litPairs, float z, GeometrySink sink, int overlay) {
@@ -291,36 +334,11 @@ final class PartyBoxRenderer {
     }
 
     private static float[] pipePoint(float distance) {
-        float t = distance % PIPE_PERIMETER;
-        if (t < 0) t += PIPE_PERIMETER;
-        float h = PIPE_HALF, s = PIPE_STRAIGHT;
-        if (t < s) return straight(t, -h, 0, -1);
-        t -= s;
-        if (t < PIPE_CORNER_ARC) return corner(s, -s, -90, t);
-        t -= PIPE_CORNER_ARC;
-        if (t < 2 * s) return straight(h, -s + t, 1, 0);
-        t -= 2 * s;
-        if (t < PIPE_CORNER_ARC) return corner(s, s, 0, t);
-        t -= PIPE_CORNER_ARC;
-        if (t < 2 * s) return straight(s - t, h, 0, 1);
-        t -= 2 * s;
-        if (t < PIPE_CORNER_ARC) return corner(-s, s, 90, t);
-        t -= PIPE_CORNER_ARC;
-        if (t < 2 * s) return straight(-h, s - t, -1, 0);
-        t -= 2 * s;
-        if (t < PIPE_CORNER_ARC) return corner(-s, -s, 180, t);
-        t -= PIPE_CORNER_ARC;
-        return straight(-s + t, -h, 0, -1);
-    }
-
-    private static float[] straight(float x, float y, float nx, float ny) {
-        return new float[]{PIPE_CENTER_X + x, PIPE_CENTER_Y + y, nx, ny};
-    }
-
-    private static float[] corner(float cx, float cy, float startDegrees, float along) {
-        double angle = Math.toRadians(startDegrees) + along / PIPE_CORNER * 1.0;
-        float nx = (float) Math.cos(angle), ny = (float) Math.sin(angle);
-        return new float[]{PIPE_CENTER_X + cx + nx * PIPE_CORNER, PIPE_CENTER_Y + cy + ny * PIPE_CORNER, nx, ny};
+        float frac = (distance % PIPE_PERIMETER) / PIPE_PERIMETER;
+        if (frac < 0f) frac += 1f;
+        float angle = -Mth.HALF_PI + frac * Mth.TWO_PI;
+        float nx = Mth.cos(angle), ny = Mth.sin(angle);
+        return new float[]{PIPE_CENTER_X + nx * PIPE_RADIUS, PIPE_CENTER_Y + ny * PIPE_RADIUS, nx, ny};
     }
 
     private static void vertex(VertexConsumer c, PoseStack.Pose pose, float x, float y, float z, int rgb,
@@ -336,44 +354,53 @@ final class PartyBoxRenderer {
         int lit = meterLit(level);
         boolean loopLit = loopMode != 0;
         if (!loopLit && !shuffle && lit == 0 && !playing && !locked) return;
-        DECK_GLOW_MESH.renderBlended(new DeckGlowKey(lit, playing, loopMode, shuffle, locked, overlay),
-                poseStack, sink, (scratch, glowSink) -> {
-            if (loopLit || shuffle) {
-                float keyY = CabinetRenderer.at(DECK_Y + 0.25f + 0.28f);
-                glowSink.emit(SoundstageRenderTypes.eyes(LAMP_GLOW_TEXTURE), (pose, c) -> {
-                    if (loopLit) {
-                        flatGlow(pose, c, 3.6f, 7.7f, 5.2f, 9.1f, keyY, scaled(0x6CFF7A, DECK_GLOW_GAIN), overlay);
-                    }
-                    if (shuffle) {
-                        flatGlow(pose, c, 10.8f, 7.7f, 12.4f, 9.1f, keyY, scaled(0x6CFF7A, DECK_GLOW_GAIN), overlay);
-                    }
-                });
-            }
-            float y = CabinetRenderer.at(DECK_Y + 0.25f + 0.13f);
-            if (locked) {
-                glowSink.emit(SoundstageRenderTypes.eyes(LAMP_GLOW_TEXTURE), (pose, c) ->
-                        flatGlow(pose, c, 2.6f, 11.4f, 4.5f, 13.6f, y, scaled(LOCK_RGB, DECK_GLOW_GAIN), overlay));
-            }
-            if (lit == 0 && !playing) return;
-            if (lit > 0) {
-                glowSink.emit(SoundstageRenderTypes.eyes(PIPE_GLOW_TEXTURE), (pose, c) -> {
-                    float barX0 = 3.6f, barX1 = 12.4f, pitch = (barX1 - barX0) / METER_SEGMENTS;
-                    for (int i = 0; i < lit; i++) {
-                        float t = (i + 0.5f) / METER_SEGMENTS;
-                        int rgb = t < 0.6f ? 0x3CE06A : t < 0.85f ? 0xF2B233 : 0xF0453A;
-                        flatGlow(pose, c, barX0 + i * pitch, 9.1f, barX0 + (i + 1) * pitch, 12.3f, y,
-                                scaled(rgb, DECK_GLOW_GAIN), overlay);
-                    }
-                });
-            }
-            if (playing) {
-                glowSink.emit(SoundstageRenderTypes.eyes(LAMP_GLOW_TEXTURE), (pose, c) ->
-                        flatGlow(pose, c, 11.5f, 11.4f, 13.4f, 13.6f, y, scaled(0x55F07A, DECK_GLOW_GAIN), overlay));
-            }
-        });
+        DeckGlowKey key = new DeckGlowKey(lit, playing, loopMode, shuffle, locked, overlay);
+        DECK_GLOW_MESH.renderBlended(BlendLayer.UNDER, key, RenderLight.FULL_BRIGHT, poseStack, sink, key,
+                PartyBoxRenderer::buildDeckGlow);
     }
 
-    private static final float DECK_GLOW_GAIN = 0.8f;
+    private static void buildDeckGlow(PoseStack scratch, GeometrySink glowSink, DeckGlowKey key, int light) {
+        int lit = key.meterLit();
+        boolean playing = key.playing();
+        boolean loopLit = key.loopMode() != 0;
+        boolean shuffle = key.shuffle();
+        boolean locked = key.locked();
+        int overlay = key.overlay();
+        if (loopLit || shuffle) {
+            float keyY = CabinetRenderer.at(DECK_Y + 0.25f + 0.20f);
+            glowSink.emit(SoundstageRenderTypes.eyes(LAMP_GLOW_TEXTURE), (pose, c) -> {
+                if (loopLit) {
+                    flatGlow(pose, c, 3.8f, 6.9f, 5.0f, 8.1f, keyY, scaled(0x6CFF7A, DECK_GLOW_GAIN), overlay);
+                }
+                if (shuffle) {
+                    flatGlow(pose, c, 11.0f, 6.9f, 12.2f, 8.1f, keyY, scaled(0x6CFF7A, DECK_GLOW_GAIN), overlay);
+                }
+            });
+        }
+        float y = CabinetRenderer.at(DECK_Y + 0.25f + 0.13f);
+        if (locked) {
+            glowSink.emit(SoundstageRenderTypes.eyes(LAMP_GLOW_TEXTURE), (pose, c) ->
+                    flatGlow(pose, c, 2.7f, 11.6f, 4.1f, 13.4f, y, scaled(LOCK_RGB, DECK_GLOW_GAIN), overlay));
+        }
+        if (lit == 0 && !playing) return;
+        if (lit > 0) {
+            glowSink.emit(SoundstageRenderTypes.eyes(PIPE_GLOW_TEXTURE), (pose, c) -> {
+                float barX0 = 3.6f, barX1 = 12.4f, pitch = (barX1 - barX0) / METER_SEGMENTS;
+                for (int i = 0; i < lit; i++) {
+                    float t = (i + 0.5f) / METER_SEGMENTS;
+                    int rgb = t < 0.6f ? 0x3CE06A : t < 0.85f ? 0xF2B233 : 0xF0453A;
+                    flatGlow(pose, c, barX0 + i * pitch, 9.7f, barX0 + (i + 1) * pitch, 11.8f, y,
+                            scaled(rgb, DECK_GLOW_GAIN), overlay);
+                }
+            });
+        }
+        if (playing) {
+            glowSink.emit(SoundstageRenderTypes.eyes(LAMP_GLOW_TEXTURE), (pose, c) ->
+                    flatGlow(pose, c, 11.9f, 11.6f, 13.3f, 13.4f, y, scaled(0x55F07A, DECK_GLOW_GAIN), overlay));
+        }
+    }
+
+    private static final float DECK_GLOW_GAIN = 0.65f;
     private static final int LOCK_RGB = 0xF2B233;
     private static final ResourceLocation LAMP_GLOW_TEXTURE =
             ResourceLocation.fromNamespaceAndPath(SoundstageInit.MODID, "textures/block/tube_halo.png");
@@ -397,67 +424,68 @@ final class PartyBoxRenderer {
                 Mesh.applyNormal(c, pose, 0, 1, 0);
     }
 
-    private static void renderDeck(PoseStack.Pose pose, VertexConsumer c, float volume, float level,
+    private static void renderDeck(PoseStack.Pose pose, VertexConsumer c, float volume, int lit,
                                    boolean playing, int loopMode, boolean shuffle, boolean locked,
                                    int light, int overlay) {
-        box(pose, c, 2.6f, DECK_Y, 6.4f, 13.4f, DECK_Y + 0.25f, 13.6f, PANEL_RGB, light, overlay);
+        Mesh.emitBoxUnits(pose, c, 2.6f, DECK_Y, 5.1f, 13.4f, DECK_Y + 0.25f, 13.5f, PANEL_RGB, light, overlay);
         float top = DECK_Y + 0.25f;
 
-        knob(pose, c, 8f, 8.4f, 1.25f, top, 1.0f, volume, light, overlay);
-        deckKey(pose, c, 4.4f, 8.4f, loopMode != 0, top, light, overlay);
-        deckKey(pose, c, 11.6f, 8.4f, shuffle, top, light, overlay);
+        knob(pose, c, 8f, 7.4f, 1.25f, top, 0.85f, volume, light, overlay);
+        deckKey(pose, c, 4.4f, 7.4f, loopMode != 0, top, light, overlay);
+        deckKey(pose, c, 11.6f, 7.4f, shuffle, top, light, overlay);
 
-        int lit = meterLit(level);
         float barX0 = 3.6f, barX1 = 12.4f, pitch = (barX1 - barX0) / METER_SEGMENTS;
+        Mesh.emitBoxUnits(pose, c, barX0 - 0.22f, top, 10.1f, barX1 + 0.22f, top + 0.04f, 11.4f,
+                0x111214, light, overlay);
         for (int i = 0; i < METER_SEGMENTS; i++) {
             float t = (i + 0.5f) / METER_SEGMENTS;
             int rgb = t < 0.6f ? 0x3CE06A : t < 0.85f ? 0xF2B233 : 0xF0453A;
             boolean on = i < lit;
-            box(pose, c, barX0 + i * pitch + 0.08f, top, 10.3f, barX0 + (i + 1) * pitch - 0.08f, top + 0.12f, 11.1f,
+            Mesh.emitBoxUnits(pose, c, barX0 + i * pitch + 0.08f, top + 0.02f, 10.35f,
+                    barX0 + (i + 1) * pitch - 0.08f, top + 0.14f, 11.15f,
                     on ? rgb : dim(rgb), on ? RenderLight.FULL_BRIGHT : light, overlay);
         }
 
-        box(pose, c, 12.4f, top, 12.3f, 13.0f, top + 0.18f, 12.9f,
+        Mesh.emitBoxUnits(pose, c, 12.3f, top, 12.2f, 12.9f, top + 0.16f, 12.8f,
                 playing ? 0x55F07A : 0x1F3A26, playing ? RenderLight.FULL_BRIGHT : light, overlay);
 
-        box(pose, c, 3.0f, top, 12.3f, 3.6f, top + 0.18f, 12.9f,
+        Mesh.emitBoxUnits(pose, c, 3.1f, top, 12.2f, 3.7f, top + 0.16f, 12.8f,
                 locked ? LOCK_RGB : dim(LOCK_RGB), locked ? RenderLight.FULL_BRIGHT : light, overlay);
-
-        for (float mx : new float[]{4.6f, 11.4f}) {
-            box(pose, c, mx - 1.0f, top, 11.9f, mx + 1.0f, top + 0.35f, 13.4f, 0x141517, light, overlay);
-            float axisY = top + 0.75f;
-            Mesh.emitOffsetCylinderShell(pose, c, CabinetRenderer.at(mx), CabinetRenderer.at(axisY), 0.33f / 16f,
-                    CabinetRenderer.at(12.0f), CabinetRenderer.at(13.9f), 0x26282C, light, overlay);
-            Mesh.emitOffsetDisc(pose, c, CabinetRenderer.at(mx), CabinetRenderer.at(axisY), 0.33f / 16f,
-                    CabinetRenderer.at(13.9f), 0x1A1B1E, 1, light, overlay);
-            Mesh.emitOffsetCylinderShell(pose, c, CabinetRenderer.at(mx), CabinetRenderer.at(axisY), 0.58f / 16f,
-                    CabinetRenderer.at(11.0f), CabinetRenderer.at(12.0f), 0x9EA3AA, light, overlay);
-            Mesh.emitOffsetDisc(pose, c, CabinetRenderer.at(mx), CabinetRenderer.at(axisY), 0.58f / 16f,
-                    CabinetRenderer.at(11.0f), 0xB7BCC2, -1, light, overlay);
-            Mesh.emitOffsetDisc(pose, c, CabinetRenderer.at(mx), CabinetRenderer.at(axisY), 0.58f / 16f,
-                    CabinetRenderer.at(12.0f), 0x7E838A, 1, light, overlay);
-        }
     }
 
     private static void knob(PoseStack.Pose pose, VertexConsumer c, float x, float z, float radius, float base,
                              float height, float value, int light, int overlay) {
         int ribs = 20;
         float top = base + height;
+        Vector3f n0 = new Vector3f();
+        Vector3f n1 = new Vector3f();
+        float ayBase = at(base), ayTop = at(top);
         for (int i = 0; i < ribs; i++) {
             float a0 = (float) (Math.PI * 2 * i / ribs), a1 = (float) (Math.PI * 2 * (i + 1) / ribs);
-            float mid = (a0 + a1) / 2f;
+            float c0 = Mth.cos(a0), s0 = Mth.sin(a0), c1 = Mth.cos(a1), s1 = Mth.sin(a1);
+            int rgb = (i & 1) == 0 ? KNOB_RGB : KNOB_RIB_RGB;
+            pose.transformNormal(c0, 0f, s0, n0);
+            pose.transformNormal(c1, 0f, s1, n1);
+            Mesh.addTintedVertex(c, pose, at(x + c0 * radius), ayBase, at(z + s0 * radius), 0, 1, rgb, 255,
+                    n0.x(), n0.y(), n0.z(), light, overlay);
+            Mesh.addTintedVertex(c, pose, at(x + c0 * radius), ayTop, at(z + s0 * radius), 0, 0, rgb, 255,
+                    n0.x(), n0.y(), n0.z(), light, overlay);
+            Mesh.addTintedVertex(c, pose, at(x + c1 * radius), ayTop, at(z + s1 * radius), 1, 0, rgb, 255,
+                    n1.x(), n1.y(), n1.z(), light, overlay);
+            Mesh.addTintedVertex(c, pose, at(x + c1 * radius), ayBase, at(z + s1 * radius), 1, 1, rgb, 255,
+                    n1.x(), n1.y(), n1.z(), light, overlay);
             Mesh.emitQuad(pose, c,
-                    at(x + Mth.cos(a0) * radius), at(base), at(z + Mth.sin(a0) * radius),
-                    at(x + Mth.cos(a0) * radius), at(top), at(z + Mth.sin(a0) * radius),
-                    at(x + Mth.cos(a1) * radius), at(top), at(z + Mth.sin(a1) * radius),
-                    at(x + Mth.cos(a1) * radius), at(base), at(z + Mth.sin(a1) * radius),
-                    (i & 1) == 0 ? KNOB_RGB : KNOB_RIB_RGB, 255, Mth.cos(mid), 0, Mth.sin(mid), light, overlay);
+                    at(x), ayTop, at(z),
+                    at(x + c0 * radius), ayTop, at(z + s0 * radius),
+                    at(x + c1 * radius), ayTop, at(z + s1 * radius),
+                    at(x), ayTop, at(z),
+                    0x444850, 255, 0, 1, 0, light, overlay);
             Mesh.emitQuad(pose, c,
-                    at(x), at(top), at(z),
-                    at(x + Mth.cos(a0) * radius), at(top), at(z + Mth.sin(a0) * radius),
-                    at(x + Mth.cos(a1) * radius), at(top), at(z + Mth.sin(a1) * radius),
-                    at(x), at(top), at(z),
-                    0x34373C, 255, 0, 1, 0, light, overlay);
+                    at(x), at(top + 0.004f), at(z),
+                    at(x + c0 * radius * 0.80f), at(top + 0.004f), at(z + s0 * radius * 0.80f),
+                    at(x + c1 * radius * 0.80f), at(top + 0.004f), at(z + s1 * radius * 0.80f),
+                    at(x), at(top + 0.004f), at(z),
+                    0x2D3036, 255, 0, 1, 0, light, overlay);
         }
         float[] sweep = KnobSweep.direction(value);
         float dx = -sweep[0], dz = sweep[1];
@@ -472,24 +500,15 @@ final class PartyBoxRenderer {
     }
 
     private static void renderHandles(PoseStack.Pose pose, VertexConsumer c, int light, int overlay) {
-        for (float[] side : new float[][]{{1.2f, 2.0f}, {14.0f, 14.8f}}) {
-            box(pose, c, side[0], 11.4f, 7.0f, side[1], 13.1f, 7.6f, 0x151618, light, overlay);
-            box(pose, c, side[0], 11.4f, 10.4f, side[1], 13.1f, 11.0f, 0x151618, light, overlay);
-            float gripX0 = side[0] < 8 ? side[0] - 0.3f : side[1] - 0.5f;
-            box(pose, c, gripX0, 11.6f, 7.0f, gripX0 + 0.8f, 12.9f, 11.0f, 0x202225, light, overlay);
+        for (float[] side : new float[][]{{1.45f, 2.0f}, {14.0f, 14.55f}}) {
+            Mesh.emitBoxUnits(pose, c, side[0], 11.4f, 7.6f, side[1], 12.8f, 8.2f, 0x151618, light, overlay);
+            Mesh.emitBoxUnits(pose, c, side[0], 11.4f, 10.6f, side[1], 12.8f, 11.2f, 0x151618, light, overlay);
+            float gripX0 = side[0] < 8 ? side[0] - 0.25f : side[1] - 0.35f;
+            Mesh.emitBoxUnits(pose, c, gripX0, 11.6f, 7.6f, gripX0 + 0.6f, 12.6f, 11.2f, 0x202225, light, overlay);
         }
     }
 
     private static int dim(int rgb) {
         return (((rgb >> 16) & 0xFF) / 6 << 16) | (((rgb >> 8) & 0xFF) / 6 << 8) | ((rgb & 0xFF) / 6);
-    }
-
-    private static void box(PoseStack.Pose pose, VertexConsumer c, float x0, float y0, float z0,
-                            float x1, float y1, float z1, int rgb, int light, int overlay) {
-        Mesh.emitBox(pose, c, at(x0), at(y0), at(z0), at(x1), at(y1), at(z1), rgb, light, overlay);
-    }
-
-    private static float at(float blockUnits) {
-        return CabinetRenderer.at(blockUnits);
     }
 }

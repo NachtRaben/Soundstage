@@ -4,18 +4,8 @@ import java.util.Locale;
 import java.util.Optional;
 
 public enum StreamContainer {
-    MP4("mp4"),
-    WEBM("webm");
-
-    private final String demuxer;
-
-    StreamContainer(String demuxer) {
-        this.demuxer = demuxer;
-    }
-
-    public String demuxer() {
-        return demuxer;
-    }
+    MP4,
+    WEBM;
 
     public static Optional<StreamContainer> ofMime(String mimeType) {
         if (mimeType == null) return Optional.empty();

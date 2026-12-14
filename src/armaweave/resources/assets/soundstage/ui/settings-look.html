@@ -1,0 +1,20 @@
+<html><head><meta charset="utf-8"></head><body>
+<div class="page receiver-settings scroll">
+    <h3 class="group-head">{$t.gui.soundstage.receiver.tab.speakers}</h3>
+    <section class="tile">
+        <include src="setting-row.html" each="r in settings.motion"></include>
+    </section>
+    <template if="!receiver.partyBox">
+        <h3 class="group-head">{$t.gui.soundstage.receiver.tab.displays}</h3>
+        <section class="tile">
+            <include src="setting-row.html" each="r in settings.station"></include>
+            <hr>
+            <div class="line" id="setting-visualizer"><span>{$t.gui.soundstage.display.visualizer}</span></div>
+            <p class="muted hint">{$t.gui.soundstage.page.display.visualizer_hint}</p>
+            <include src="display-visualizer-tiles.html"></include>
+            <hr>
+            <include src="subtitle-lines.html"></include>
+        </section>
+    </template>
+</div>
+</body></html>

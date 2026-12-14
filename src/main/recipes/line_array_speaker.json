@@ -1,0 +1,20 @@
+{
+  "unlock": "minecraft:note_block",
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "W": "minecraft:black_wool",
+    "N": "minecraft:note_block",
+    "R": "minecraft:redstone"
+  },
+  "pattern": [
+    "IWI",
+    "RNR",
+    "IWI"
+  ],
+  "result": {
+    "count": 1,
+    "id": "soundstage:line_array_speaker"
+  }
+}

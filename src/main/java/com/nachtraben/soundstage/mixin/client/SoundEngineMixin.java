@@ -1,6 +1,8 @@
 package com.nachtraben.soundstage.mixin.client;
 
+import com.nachtraben.soundstage.client.audio.AudioDecoder;
 import com.nachtraben.soundstage.client.audio.DeviceClockSampler;
+import com.nachtraben.soundstage.client.audio.QuietExit;
 import net.minecraft.client.Camera;
 import net.minecraft.client.sounds.SoundEngine;
 import net.minecraft.client.sounds.SoundEngineExecutor;
@@ -19,7 +21,9 @@ public class SoundEngineMixin {
 
     @Inject(method = "updateSource", at = @At("TAIL"))
     private void soundstage$sampleDeviceClock(Camera camera, CallbackInfo ci) {
-        if (loaded && camera.isInitialized()) {
+        QuietExit.useSoundThread(executor);
+        // Idle is free: the device clock is read only while some receiver is heard.
+        if (loaded && camera.isInitialized() && AudioDecoder.hearsAny()) {
             executor.execute(DeviceClockSampler::sample);
         }
     }

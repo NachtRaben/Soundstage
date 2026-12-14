@@ -18,8 +18,6 @@ public final class DeviceClockSampler {
 
     static final long RETRY_NANOS = 5_000_000_000L;
 
-    private static final boolean TRACE = Boolean.getBoolean("soundstage.synctrace");
-    private static final long TRACE_INTERVAL_NANOS = 5_000_000_000L;
 
     private static final DeviceClockMap MAP = new DeviceClockMap();
     private static final long[] READING = new long[2];
@@ -28,7 +26,6 @@ public final class DeviceClockSampler {
     private static long retryAtNanos;
     private static int refusals;
     private static int lastRefusal;
-    private static long lastTraceNanos;
 
     private static volatile DeviceTime current;
 
@@ -37,7 +34,7 @@ public final class DeviceClockSampler {
     }
 
     public static void sample() {
-        if (!JitterAudioStream.probeClockReadSupport()) return;
+        if (!JitterAudioStream.readsDeviceClock()) return;
         long context = ALC10.alcGetCurrentContext();
         long active = context == 0L ? 0L : ALC10.alcGetContextsDevice(context);
         if (active == 0L) return;
@@ -59,7 +56,7 @@ public final class DeviceClockSampler {
             lastRefusal = error;
             retryAtNanos = now + RETRY_NANOS;
             if (refusals == 1) {
-                LOGGER.warn("Soundstage: the audio device refused its clock and latency (ALC error {}); speaker "
+                LOGGER.warn("the audio device refused its clock and latency (ALC error {}); speaker "
                         + "animation and screens follow the fill estimate until it answers, asked again every {} s",
                         error, RETRY_NANOS / 1_000_000_000L);
             }
@@ -67,20 +64,23 @@ public final class DeviceClockSampler {
         }
         if (refusals > 0) {
             LOGGER.info(
-                    "Soundstage: the audio device reports its clock again, after {} refusal(s), the last ALC error {}",
+                    "the audio device reports its clock again, after {} refusal(s), the last ALC error {}",
                     refusals, lastRefusal);
             refusals = 0;
         }
         retryAtNanos = 0L;
         long reported = READING[1];
-        long latency = reported;
         if (!described) {
             described = true;
-            LOGGER.info("SOUNDSTAGE-CLOCK: device latency — OpenAL reports {} ms; clamped to {} ms",
-                    String.format(Locale.ROOT, "%.3f", reported / 1e6),
-                    DeviceClockMap.MAX_LATENCY_NANOS / 1_000_000L);
+            String millis = String.format(Locale.ROOT, "%.1f", reported / 1e6);
+            if (reported > DeviceClockMap.MAX_LATENCY_NANOS) {
+                LOGGER.info("the sound device plays sound {} ms after mixing it; speakers allow for {} ms "
+                        + "at most", millis, DeviceClockMap.MAX_LATENCY_NANOS / 1_000_000L);
+            } else {
+                LOGGER.info("the sound device plays sound {} ms after mixing it", millis);
+            }
         }
-        MAP.offer(READING[0], latency, now);
+        MAP.offer(READING[0], reported, now);
         long offset = MAP.heardOffsetNanos();
         if (offset != DeviceClockMap.UNKNOWN) {
             long mapLatency = MAP.latencyNanos();
@@ -89,13 +89,6 @@ public final class DeviceClockSampler {
                     || published.latencyNanos() != mapLatency) {
                 current = new DeviceTime(offset, mapLatency);
             }
-        }
-        if (TRACE && now - lastTraceNanos > TRACE_INTERVAL_NANOS) {
-            lastTraceNanos = now;
-            LOGGER.info("SOUNDSTAGE-CLOCK: device map — this reading {} ms behind the envelope; latency {} ms",
-                    String.format(Locale.ROOT, "%.3f",
-                            (offset - (READING[0] - MAP.latencyNanos() - now)) / 1e6),
-                    String.format(Locale.ROOT, "%.3f", MAP.latencyNanos() / 1e6));
         }
     }
 }

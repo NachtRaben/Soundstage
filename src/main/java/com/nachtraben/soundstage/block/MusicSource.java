@@ -2,6 +2,7 @@ package com.nachtraben.soundstage.block;
 
 import com.nachtraben.soundstage.SoundstageInit;
 import com.nachtraben.soundstage.block.speaker.SpeakerBlockEntity;
+import com.nachtraben.soundstage.block.speaker.SpeakerDance;
 import com.nachtraben.soundstage.util.WorldAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -26,7 +27,8 @@ public final class MusicSource {
 
     public static double danceRadius(Level level, BlockPos pos, double vanillaRadius) {
         if (WorldAccess.blockEntityIfLoaded(level, pos) instanceof SpeakerBlockEntity speaker) {
-            return Math.max(vanillaRadius, speaker.getRange());
+            if (!SpeakerDance.sounds(level, speaker)) return 0.0;
+            return Math.max(vanillaRadius, SpeakerDance.danceRange(level, speaker));
         }
         return vanillaRadius;
     }

@@ -1,0 +1,6 @@
+<div class="av"><img class="cover" if="n.avatar != ''" src="{n.avatar}"><span else>{n.initial}</span></div>
+<div class="col grow">
+    <div class="row" style="gap: 8px"><span class="who clip">{n.author}</span><span class="when">{n.date}</span></div>
+    <div class="t clip" if="n.title != ''">{n.title}</div>
+    <div class="x clip">{n.text}</div>
+</div>

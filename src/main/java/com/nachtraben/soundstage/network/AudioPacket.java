@@ -1,40 +1,39 @@
 package com.nachtraben.soundstage.network;
 
 import com.nachtraben.soundstage.SoundstageInit;
-import com.nachtraben.soundstage.core.SpeakerAcoustics;
+import com.nachtraben.soundstage.core.Mastering;
+import com.nachtraben.soundstage.core.StreamSyncState;
+import com.nachtraben.soundstage.core.dsp.SpeakerCrossovers;
+import dev.armadeus.armalib.audio.opus.OpusCodec;
+import dev.armadeus.armalib.platform.network.Bounded;
+import dev.armadeus.armalib.platform.network.Payload;
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.ArrayList;
-import java.util.List;
 
 public class AudioPacket implements CustomPacketPayload {
-    public static final ResourceLocation ID =
-            ResourceLocation.fromNamespaceAndPath(SoundstageInit.MODID, "audio_packet");
-
-    public static final Type<AudioPacket> TYPE = new Type<>(ID);
-    public static final StreamCodec<FriendlyByteBuf, AudioPacket> STREAM_CODEC = StreamCodec.ofMember(
-        AudioPacket::write, AudioPacket::new
-    );
+    public static final Payload<FriendlyByteBuf, AudioPacket> PAYLOAD = Payload.of(SoundstageInit.MODID, "audio_packet",
+            AudioPacket::write, AudioPacket::new);
 
     public record SurroundBlock(byte[] flFr, byte[] clfe, byte[] slSr) {
     }
 
+    public enum Stream { SERVER, SHARE }
+
+    public record ClientMastering(int volume, boolean levelling) {
+    }
+
     @Override
     public @NotNull Type<? extends CustomPacketPayload> type() {
-        return TYPE;
+        return PAYLOAD.type();
     }
 
     public final BlockPos receiverPos;
-    public final List<BlockPos> speakers;
-
-    public final List<SpeakerAcoustics> acoustics;
-
-    public final List<Integer> volumes;
+    // The member table the receiver's speaker settings were last sent for; the settings always arrive first.
+    public final long revision;
     public final long sequenceNumber;
     public final byte[] opusData;
 
@@ -42,105 +41,74 @@ public class AudioPacket implements CustomPacketPayload {
 
     public final boolean resumedAfterGap;
 
-    public static final long RESUME_GAP_NANOS = 200_000_000L;
+    public final Stream stream;
+
+    public final ClientMastering mastering;
+
+    public final int crossoverHz;
+
+    public final boolean flush;
+
+    public static final long RESUME_GAP_NANOS = StreamSyncState.RESUME_GAP_NANOS;
 
     public final long timecodeMillis;
 
-    public AudioPacket(BlockPos receiverPos, List<BlockPos> speakers, long sequenceNumber, byte[] opusData) {
-        this(receiverPos, speakers, null, null, sequenceNumber, opusData, false, -1L, null);
-    }
-
-    public AudioPacket(BlockPos receiverPos, List<BlockPos> speakers,
-                       List<SpeakerAcoustics> acoustics,
-                       long sequenceNumber, byte[] opusData) {
-        this(receiverPos, speakers, acoustics, null, sequenceNumber, opusData, false, -1L, null);
-    }
-
-    public AudioPacket(BlockPos receiverPos, List<BlockPos> speakers,
-                       List<SpeakerAcoustics> acoustics,
-                       List<Integer> volumes,
-                       long sequenceNumber, byte[] opusData) {
-        this(receiverPos, speakers, acoustics, volumes, sequenceNumber, opusData, false, -1L, null);
-    }
-
-    public AudioPacket(BlockPos receiverPos, List<BlockPos> speakers,
-                       List<SpeakerAcoustics> acoustics,
-                       List<Integer> volumes,
-                       long sequenceNumber, byte[] opusData, boolean resumedAfterGap) {
-        this(receiverPos, speakers, acoustics, volumes, sequenceNumber, opusData, resumedAfterGap, -1L, null);
-    }
-
-    public AudioPacket(BlockPos receiverPos, List<BlockPos> speakers,
-                       List<SpeakerAcoustics> acoustics,
-                       List<Integer> volumes,
-                       long sequenceNumber, byte[] opusData, boolean resumedAfterGap, long timecodeMillis) {
-        this(receiverPos, speakers, acoustics, volumes, sequenceNumber, opusData, resumedAfterGap,
-                timecodeMillis, null);
-    }
-
-    public AudioPacket(BlockPos receiverPos, List<BlockPos> speakers,
-                       List<SpeakerAcoustics> acoustics,
-                       List<Integer> volumes,
+    public AudioPacket(BlockPos receiverPos, long revision,
                        long sequenceNumber, byte[] opusData, boolean resumedAfterGap, long timecodeMillis,
-                       SurroundBlock surround) {
+                       SurroundBlock surround, Stream stream, ClientMastering mastering, int crossoverHz) {
+        this(receiverPos, revision, sequenceNumber, opusData, resumedAfterGap, timecodeMillis,
+                surround, stream, mastering, crossoverHz, false);
+    }
+
+    public AudioPacket(BlockPos receiverPos, long revision,
+                       long sequenceNumber, byte[] opusData, boolean resumedAfterGap, long timecodeMillis,
+                       SurroundBlock surround, Stream stream, ClientMastering mastering, int crossoverHz,
+                       boolean flush) {
+        this.flush = flush;
         this.receiverPos = receiverPos;
-        this.speakers = speakers != null ? new ArrayList<>(speakers) : new ArrayList<>();
-        this.acoustics = acoustics != null ? new ArrayList<>(acoustics) : new ArrayList<>();
-        this.volumes = volumes != null ? new ArrayList<>(volumes) : new ArrayList<>();
+        this.revision = revision;
         this.sequenceNumber = sequenceNumber;
         this.opusData = opusData;
         this.resumedAfterGap = resumedAfterGap;
         this.timecodeMillis = timecodeMillis;
         this.surround = surround;
+        this.stream = stream == null ? Stream.SERVER : stream;
+        this.mastering = mastering;
+        this.crossoverHz = SpeakerCrossovers.orDefault(crossoverHz);
     }
 
     public AudioPacket(FriendlyByteBuf buf) {
         this.receiverPos = buf.readBlockPos();
-        int count = buf.readInt();
-        this.speakers = new ArrayList<>(count);
-        for (int i = 0; i < count; i++) {
-            this.speakers.add(buf.readBlockPos());
-        }
-        this.acoustics = new ArrayList<>(count);
-        SpeakerAcoustics[] all =
-                SpeakerAcoustics.values();
-        for (int i = 0; i < count; i++) {
-            int ordinal = buf.readByte();
-            this.acoustics.add(ordinal >= 0 && ordinal < all.length ? all[ordinal] : null);
-        }
-        this.volumes = new ArrayList<>(count);
-        for (int i = 0; i < count; i++) {
-            this.volumes.add(Math.min(100, buf.readUnsignedByte()));
-        }
+        this.revision = buf.readLong();
         this.sequenceNumber = buf.readLong();
-        this.opusData = buf.readByteArray();
+        this.opusData = buf.readByteArray(OpusCodec.MAX_PACKET_SIZE);
         this.resumedAfterGap = buf.readBoolean();
         this.timecodeMillis = buf.readLong();
-        if (buf.readableBytes() > 0 && buf.readBoolean()) {
-            byte[] flFr = buf.readByteArray();
-            byte[] clfe = buf.readByteArray();
-            byte[] slSr = buf.readByteArray();
+        if (buf.readBoolean()) {
+            byte[] flFr = buf.readByteArray(OpusCodec.MAX_PACKET_SIZE);
+            byte[] clfe = buf.readByteArray(OpusCodec.MAX_PACKET_SIZE);
+            byte[] slSr = buf.readByteArray(OpusCodec.MAX_PACKET_SIZE);
             this.surround = new SurroundBlock(flFr, clfe, slSr);
         } else {
             this.surround = null;
         }
+        this.stream = Bounded.of(buf.readUnsignedByte(), Stream.class);
+        if (buf.readBoolean()) {
+            int volume = buf.readUnsignedByte();
+            if (volume > Mastering.MAX_VOLUME) {
+                throw new DecoderException("Audio packet asks for volume " + volume);
+            }
+            this.mastering = new ClientMastering(volume, buf.readBoolean());
+        } else {
+            this.mastering = null;
+        }
+        this.crossoverHz = SpeakerCrossovers.orDefault(buf.readUnsignedByte());
+        this.flush = buf.readBoolean();
     }
 
     public void write(FriendlyByteBuf buf) {
         buf.writeBlockPos(receiverPos);
-        buf.writeInt(speakers.size());
-        for (BlockPos sp : speakers) {
-            buf.writeBlockPos(sp);
-        }
-        for (int i = 0; i < speakers.size(); i++) {
-            SpeakerAcoustics a =
-                    i < acoustics.size() ? acoustics.get(i) : null;
-            buf.writeByte(a == null ? -1 : a.ordinal());
-        }
-        for (int i = 0; i < speakers.size(); i++) {
-            int volume = i < volumes.size() ? volumes.get(i) : 100;
-            buf.writeByte(Math.max(0, Math.min(100, volume)));
-        }
+        buf.writeLong(revision);
         buf.writeLong(sequenceNumber);
         buf.writeByteArray(opusData);
         buf.writeBoolean(resumedAfterGap);
@@ -153,5 +121,15 @@ public class AudioPacket implements CustomPacketPayload {
         } else {
             buf.writeBoolean(false);
         }
+        buf.writeByte(stream.ordinal());
+        if (mastering != null) {
+            buf.writeBoolean(true);
+            buf.writeByte(Math.max(0, Math.min(Mastering.MAX_VOLUME, mastering.volume())));
+            buf.writeBoolean(mastering.levelling());
+        } else {
+            buf.writeBoolean(false);
+        }
+        buf.writeByte(crossoverHz);
+        buf.writeBoolean(flush);
     }
 }

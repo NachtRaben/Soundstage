@@ -1,26 +1,20 @@
 package com.nachtraben.soundstage.network;
 
+import com.nachtraben.soundstage.SoundstageInit;
+import dev.armadeus.armalib.platform.network.Payload;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.NotNull;
 
 @Getter
 @RequiredArgsConstructor
 public class NowPlayingS2CPacket implements CustomPacketPayload {
 
-    public static final ResourceLocation ID =
-            ResourceLocation.fromNamespaceAndPath("soundstage", "now_playing");
-
-    public static final CustomPacketPayload.Type<NowPlayingS2CPacket> TYPE =
-            new CustomPacketPayload.Type<>(ID);
-    public static final StreamCodec<RegistryFriendlyByteBuf, NowPlayingS2CPacket> STREAM_CODEC =
-            CustomPacketPayload.codec(NowPlayingS2CPacket::toBytes, NowPlayingS2CPacket::new);
+    public static final Payload<FriendlyByteBuf, NowPlayingS2CPacket> PAYLOAD =
+            Payload.of(SoundstageInit.MODID, "now_playing", NowPlayingS2CPacket::toBytes, NowPlayingS2CPacket::new);
 
     private static final int MAX_TEXT = 256;
 
@@ -38,18 +32,13 @@ public class NowPlayingS2CPacket implements CustomPacketPayload {
 
     public void toBytes(FriendlyByteBuf buf) {
         buf.writeBlockPos(receiverPos);
-        buf.writeUtf(truncate(title), MAX_TEXT);
-        buf.writeUtf(truncate(artist), MAX_TEXT);
-        buf.writeUtf(truncate(artworkUrl), MAX_TEXT);
-    }
-
-    private static String truncate(String value) {
-        if (value == null) return "";
-        return value.length() <= MAX_TEXT ? value : value.substring(0, MAX_TEXT);
+        buf.writeUtf(PacketText.clip(title, MAX_TEXT), MAX_TEXT);
+        buf.writeUtf(PacketText.clip(artist, MAX_TEXT), MAX_TEXT);
+        buf.writeUtf(PacketText.address(artworkUrl, MAX_TEXT), MAX_TEXT);
     }
 
     @Override
     public CustomPacketPayload.@NotNull Type<? extends CustomPacketPayload> type() {
-        return TYPE;
+        return PAYLOAD.type();
     }
 }

@@ -1,0 +1,40 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="inter.css">
+    <link rel="stylesheet" href="hive.css">
+    <link rel="stylesheet" href="marquee.css">
+    <link rel="stylesheet" href="lists.css">
+</head>
+<body>
+<div class="tv" id="tv" style="{colours}">
+    <nav class="rail">
+        <div class="nav press" id="nav-listen" class:on="page == 'listen' || page == 'history' || page == 'top40'"><div class="ib"><img src="icon:radio"></div><span>{$t.gui.soundstage.hive.nav.listen}</span></div>
+        <div class="nav press" id="nav-schedule" class:on="page == 'schedule'"><div class="ib"><img src="icon:calendar"></div><span>{$t.gui.soundstage.hive.nav.schedule}</span></div>
+        <div class="nav press" id="nav-requests" class:on="page == 'requests'"><div class="ib"><img src="icon:message-square"></div><span>{$t.gui.soundstage.hive.nav.requests}</span></div>
+        <div class="nav press" id="nav-you" class:on="page == 'you'"><div class="ib"><img src="icon:user"></div><span>{$t.gui.soundstage.hive.nav.you}</span></div>
+        <div class="nav more press" id="nav-more" class:on="page == 'more' || page == 'news'"><div class="ib"><img src="icon:ellipsis"></div><span>{$t.gui.soundstage.hive.nav.more}</span></div>
+    </nav>
+    <div class="main">
+        <include src="listen.html" if="page == 'listen'"></include>
+        <include src="schedule.html" if="page == 'schedule'"></include>
+        <include src="requests.html" if="page == 'requests'"></include>
+        <include src="you.html" if="page == 'you'"></include>
+        <include src="more.html" if="page == 'more'"></include>
+        <include src="news.html" if="page == 'news'"></include>
+        <include src="lists.html" if="page == 'history' || page == 'top40'"></include>
+
+        <div class="mini press" id="mini" if="page != 'listen'">
+            <div class="pic"><img class="cover" if="cover != ''" src="{cover}"></div>
+            <div class="col grow">
+                <div class="t clip">{title}</div>
+                <div class="a row" if="live && onAir != ''" style="gap: 6px"><span class="livedot"></span><span class="clip">{$t.gui.soundstage.hive.mini.live_with} {onAir}</span></div>
+                <div class="a clip" else>{artist}</div>
+            </div>
+            <div class="mplay press" id="mini-play"><img src="{playing ? 'icon:pause' : 'icon:play'}"></div>
+        </div>
+    </div>
+</div>
+</body>
+</html>

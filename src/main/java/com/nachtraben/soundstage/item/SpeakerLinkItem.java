@@ -1,11 +1,16 @@
 package com.nachtraben.soundstage.item;
 
-import com.nachtraben.soundstage.block.PartyBoxBlockEntity;
+import com.nachtraben.soundstage.block.ClickEdit;
+import com.nachtraben.soundstage.block.LinkLock;
+import com.nachtraben.soundstage.block.LinkReach;
+import com.nachtraben.soundstage.block.PortableMiniBlockEntity;
 import com.nachtraben.soundstage.block.ReceiverBlockEntity;
 import com.nachtraben.soundstage.block.ScreenBlock;
 import com.nachtraben.soundstage.block.ScreenBlockEntity;
+import com.nachtraben.soundstage.block.SpeakerEndpoint;
 import com.nachtraben.soundstage.block.speaker.AbstractSpeakerBlock;
 import com.nachtraben.soundstage.block.speaker.SpeakerBlockEntity;
+import com.nachtraben.soundstage.block.speaker.SpeakerKind;
 import com.nachtraben.soundstage.core.LinkTrail;
 import com.nachtraben.soundstage.core.video.DisplayLayout;
 import com.nachtraben.soundstage.util.ItemData;
@@ -24,7 +29,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.HashSet;
 import java.util.List;
@@ -32,28 +39,42 @@ import java.util.Set;
 
 public class SpeakerLinkItem extends Item {
 
-    public static final int MAX_LINK_DISTANCE = SpeakerBlockEntity.MAX_RANGE;
-
     private static final int MAX_LINK_TRAIL_PARTICLES = 48;
 
     public SpeakerLinkItem(Properties properties) {
         super(properties);
     }
 
-    private static boolean withinMesh(Level level, BlockPos candidate, BlockPos receiverPos) {
-        long maxSqr = (long) MAX_LINK_DISTANCE * MAX_LINK_DISTANCE;
-        if (candidate.distSqr(receiverPos) <= maxSqr) {
-            return true;
+    // The link tool's reach, which every way a speaker or screen joins asks: near the receiver or a speaker it lists.
+    public static boolean withinMesh(Level level, BlockPos candidate, BlockPos receiverPos) {
+        List<BlockPos> speakers = WorldAccess.blockEntityIfLoaded(level, receiverPos)
+                instanceof ReceiverBlockEntity receiver ? receiver.getSpeakers() : List.of();
+        return LinkReach.within(candidate, receiverPos, speakers);
+    }
+
+    // Moves a member off the receiver it named and onto another, or onto none; each receiver changed is saved and told.
+    public static void relink(Level level, SpeakerEndpoint member, @Nullable BlockPos from,
+                              @Nullable ReceiverBlockEntity to, boolean screen) {
+        BlockPos at = member.getBlockPos();
+        BlockPos toPos = to == null ? null : to.getBlockPos();
+        if (from != null && !from.equals(toPos)
+                && WorldAccess.blockEntityIfLoaded(level, from) instanceof ReceiverBlockEntity old
+                && (screen ? old.unlinkScreen(at) : old.unlinkSpeaker(at))) {
+            changed(level, old);
         }
-        if (WorldAccess.blockEntityIfLoaded(level, receiverPos)
-                instanceof ReceiverBlockEntity receiver) {
-            for (BlockPos linked : receiver.getSpeakers()) {
-                if (!linked.equals(candidate) && candidate.distSqr(linked) <= maxSqr) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        if (to != null && (screen ? to.linkScreen(at) : to.linkSpeaker(at))) changed(level, to);
+        member.relink(toPos);
+    }
+
+    // The tool's receiver and screen ends ask the game's build rules where they are clicked, as its speaker ends do.
+    private static boolean refusesBuild(Level level, Player player, BlockPos pos) {
+        return LinkLock.refusesClick(level, player, pos, null, LinkLock.NONE, ClickEdit.BUILDS);
+    }
+
+    private static void changed(Level level, ReceiverBlockEntity receiver) {
+        receiver.setChanged();
+        level.sendBlockUpdated(receiver.getBlockPos(), receiver.getBlockState(), receiver.getBlockState(),
+                Block.UPDATE_CLIENTS);
     }
 
     @Override
@@ -64,13 +85,15 @@ public class SpeakerLinkItem extends Item {
         Player player = context.getPlayer();
         if (player == null) return InteractionResult.PASS;
 
-        BlockPos pos = context.getClickedPos();
+        BlockPos pos = AbstractSpeakerBlock.speakerAt(level, context.getClickedPos());
         BlockEntity blockEntity = level.getBlockEntity(pos);
         ItemStack stack = context.getItemInHand();
 
         if (player.isShiftKeyDown()) {
             if (blockEntity instanceof SpeakerBlockEntity speaker
-                    && !(blockEntity instanceof PartyBoxBlockEntity)
+                    && speaker.kind() != SpeakerKind.PARTY_BOX
+                    && (speaker.kind() != SpeakerKind.PORTABLE_MINI
+                            || (blockEntity instanceof PortableMiniBlockEntity mini && mini.isLinkedExternally()))
                     && speaker.getReceiverPos() != null) {
                 return unlinkSpeaker(level, player, pos, speaker);
             } else if (blockEntity instanceof ScreenBlockEntity screen && screen.getReceiverPos() != null) {
@@ -79,16 +102,17 @@ public class SpeakerLinkItem extends Item {
         }
 
         if (blockEntity instanceof ReceiverBlockEntity) {
+            if (refusesBuild(level, player, pos)) return InteractionResult.SUCCESS;
             CompoundTag tag = ItemData.customData(stack);
             if (tag == null) tag = new CompoundTag();
             tag.putLong("ReceiverPos", pos.asLong());
             ItemData.setCustomData(stack, tag);
-            PlayerMessage.actionBar(player, Component.literal("Receiver position saved. Click a speaker to link."));
+            PlayerMessage.actionBar(player, Component.translatable("chat.soundstage.link.receiver_saved"));
             return InteractionResult.SUCCESS;
         } else if (blockEntity instanceof SpeakerBlockEntity speaker) {
-            if (blockEntity instanceof PartyBoxBlockEntity) {
+            if (speaker.kind() == SpeakerKind.PARTY_BOX) {
                 PlayerMessage.actionBar(player,
-                        Component.literal("Party Boxes are standalone speakers and cannot be linked!"));
+                        Component.translatable("chat.soundstage.link.party_box"));
                 return InteractionResult.SUCCESS;
             }
             CompoundTag tag = ItemData.customData(stack);
@@ -96,47 +120,30 @@ public class SpeakerLinkItem extends Item {
                 BlockPos receiverPos = BlockPos.of(SaveView.reader(tag).getLong("ReceiverPos", 0L));
 
                 if (!withinMesh(level, pos, receiverPos)) {
-                    PlayerMessage.actionBar(player, Component.literal(
-                            "Too far from the receiver or any speaker already linked to it (max "
-                                    + MAX_LINK_DISTANCE + " blocks)."));
+                    PlayerMessage.actionBar(player, Component.translatable(
+                            "chat.soundstage.link.too_far_chain", LinkReach.MAX_DISTANCE));
                     return InteractionResult.SUCCESS;
                 }
 
-                if (!AbstractSpeakerBlock.canEdit(level, player, speaker)) {
-                    PlayerMessage.actionBar(player,
-                            Component.literal("This speaker's receiver is locked!"));
+                if (LinkLock.refusesClick(level, player, pos, speaker.playsFor(), speaker.receiverLock(),
+                        ClickEdit.BUILDS)) {
                     return InteractionResult.SUCCESS;
                 }
                 BlockEntity maybeReceiver = WorldAccess
                         .blockEntityIfLoaded(level, receiverPos);
-                if (maybeReceiver instanceof ReceiverBlockEntity target && !target.mayControl(player)) {
-                    PlayerMessage.actionBar(player,
-                            Component.literal("That receiver is locked!"));
+                if (maybeReceiver instanceof ReceiverBlockEntity
+                        && LinkLock.refuse(player, LinkLock.refusal(level, receiverPos, LinkLock.NONE, player))) {
                     return InteractionResult.SUCCESS;
                 }
 
+                if (maybeReceiver instanceof ReceiverBlockEntity receiver && receiver.full(pos, false)) {
+                    PlayerMessage.actionBar(player, Component.translatable("chat.soundstage.link.too_many",
+                            ReceiverBlockEntity.MAX_SPEAKERS));
+                    return InteractionResult.SUCCESS;
+                }
                 if (maybeReceiver instanceof ReceiverBlockEntity receiver) {
-                    BlockPos oldReceiverPos = speaker.getReceiverPos();
-                    if (oldReceiverPos != null && !oldReceiverPos.equals(receiverPos)) {
-                        BlockEntity oldEntity = WorldAccess
-                                .blockEntityIfLoaded(level, oldReceiverPos);
-                        if (oldEntity instanceof ReceiverBlockEntity oldReceiver) {
-                            oldReceiver.getSpeakers().remove(pos);
-                            oldReceiver.setChanged();
-                            level.sendBlockUpdated(oldReceiverPos, oldEntity.getBlockState(),
-                                    oldEntity.getBlockState(), 3);
-                        }
-                    }
-                    if (!receiver.getSpeakers().contains(pos)) {
-                        receiver.getSpeakers().add(pos);
-                        receiver.setChanged();
-                        level.sendBlockUpdated(receiverPos, maybeReceiver.getBlockState(),
-                                maybeReceiver.getBlockState(), 3);
-                    }
-                    speaker.setReceiverPos(receiverPos);
-                    speaker.setChanged();
-                    level.sendBlockUpdated(pos, speaker.getBlockState(), speaker.getBlockState(), 3);
-                    PlayerMessage.actionBar(player, Component.literal("Speaker linked to Receiver!"));
+                    relink(level, speaker, speaker.getReceiverPos(), receiver, false);
+                    PlayerMessage.actionBar(player, Component.translatable("chat.soundstage.link.speaker_linked"));
 
                     if (level instanceof ServerLevel serverLevel) {
                         double[] trail = LinkTrail.sample(
@@ -151,35 +158,33 @@ public class SpeakerLinkItem extends Item {
 
                     return InteractionResult.SUCCESS;
                 } else {
-                    PlayerMessage.actionBar(player, Component.literal(
-                            "That receiver is gone or too far away to link right now."));
+                    PlayerMessage.actionBar(player, Component.translatable(
+                            "chat.soundstage.link.receiver_gone"));
                 }
             } else {
-                PlayerMessage.actionBar(player, Component.literal("Click a Receiver first to begin linking."));
+                PlayerMessage.actionBar(player, Component.translatable("chat.soundstage.link.receiver_first"));
             }
         } else if (blockEntity instanceof ScreenBlockEntity screen) {
             CompoundTag tag = ItemData.customData(stack);
             if (tag == null || !tag.contains("ReceiverPos")) {
-                PlayerMessage.actionBar(player, Component.literal("Click a Receiver first to begin linking."));
+                PlayerMessage.actionBar(player, Component.translatable("chat.soundstage.link.receiver_first"));
                 return InteractionResult.SUCCESS;
             }
             BlockPos receiverPos = BlockPos.of(SaveView.reader(tag).getLong("ReceiverPos", 0L));
 
-            long maxSqr = (long) MAX_LINK_DISTANCE * MAX_LINK_DISTANCE;
-            if (pos.distSqr(receiverPos) > maxSqr) {
-                PlayerMessage.actionBar(player, Component.literal(
-                        "Too far from the receiver (max " + MAX_LINK_DISTANCE + " blocks)."));
+            if (!withinMesh(level, pos, receiverPos)) {
+                PlayerMessage.actionBar(player, Component.translatable(
+                        "chat.soundstage.link.too_far_chain", LinkReach.MAX_DISTANCE));
                 return InteractionResult.SUCCESS;
             }
+            if (refusesBuild(level, player, pos)) return InteractionResult.SUCCESS;
 
             if (!(WorldAccess.blockEntityIfLoaded(level, receiverPos) instanceof ReceiverBlockEntity newReceiver)) {
-                PlayerMessage.actionBar(player, Component.literal(
-                        "That receiver is gone or too far away to link right now."));
+                PlayerMessage.actionBar(player, Component.translatable(
+                        "chat.soundstage.link.receiver_gone"));
                 return InteractionResult.SUCCESS;
             }
-            if (!newReceiver.mayControl(player)) {
-                PlayerMessage.actionBar(player,
-                        Component.literal("That receiver is locked!"));
+            if (LinkLock.refuse(player, LinkLock.refusal(level, receiverPos, LinkLock.NONE, player))) {
                 return InteractionResult.SUCCESS;
             }
 
@@ -197,38 +202,27 @@ public class SpeakerLinkItem extends Item {
                         || !checkedOldReceivers.add(oldReceiverPos)) {
                     continue;
                 }
-                if (WorldAccess.blockEntityIfLoaded(level, oldReceiverPos) instanceof ReceiverBlockEntity oldReceiver
-                        && !oldReceiver.mayControl(player)) {
-                    PlayerMessage.actionBar(player,
-                            Component.literal("One of this display's receivers is locked!"));
+                if (LinkLock.refuse(player, LinkLock.refusal(level, oldReceiverPos, member.receiverLock(), player))) {
                     return InteractionResult.SUCCESS;
                 }
             }
 
+            if (!newReceiver.fits(members, true)) {
+                PlayerMessage.actionBar(player, Component.translatable("chat.soundstage.link.too_many_screens",
+                        ReceiverBlockEntity.MAX_SCREENS));
+                return InteractionResult.SUCCESS;
+            }
+
             int linkedCount = 0;
             for (BlockPos memberPos : members) {
-                if (!(WorldAccess.blockEntityIfLoaded(level, memberPos) instanceof ScreenBlockEntity member)) {
-                    continue;
+                if (WorldAccess.blockEntityIfLoaded(level, memberPos) instanceof ScreenBlockEntity member) {
+                    relink(level, member, member.getReceiverPos(), newReceiver, true);
+                    linkedCount++;
                 }
-                BlockPos oldReceiverPos = member.getReceiverPos();
-                if (oldReceiverPos != null && !oldReceiverPos.equals(receiverPos)
-                        && WorldAccess.blockEntityIfLoaded(level, oldReceiverPos)
-                                instanceof ReceiverBlockEntity oldReceiver) {
-                    oldReceiver.getScreens().remove(memberPos);
-                    oldReceiver.setChanged();
-                    level.sendBlockUpdated(oldReceiverPos, oldReceiver.getBlockState(), oldReceiver.getBlockState(), 3);
-                }
-                if (!newReceiver.getScreens().contains(memberPos)) {
-                    newReceiver.getScreens().add(memberPos);
-                }
-                member.setReceiverPos(receiverPos);
-                linkedCount++;
             }
-            newReceiver.setChanged();
-            level.sendBlockUpdated(receiverPos, newReceiver.getBlockState(), newReceiver.getBlockState(), 3);
-            PlayerMessage.actionBar(player, Component.literal(linkedCount == 1
-                    ? "Screen linked to Receiver!"
-                    : "Display linked to Receiver (" + linkedCount + " screens)!"));
+            PlayerMessage.actionBar(player, linkedCount == 1
+                    ? Component.translatable("chat.soundstage.link.screen_linked")
+                    : Component.translatable("chat.soundstage.link.display_linked", linkedCount));
             return InteractionResult.SUCCESS;
         }
 
@@ -237,26 +231,16 @@ public class SpeakerLinkItem extends Item {
 
     private static InteractionResult unlinkSpeaker(Level level, Player player, BlockPos pos,
             SpeakerBlockEntity speaker) {
-        if (!AbstractSpeakerBlock.canEdit(level, player, speaker)) {
-            PlayerMessage.actionBar(player,
-                    Component.literal("This speaker's receiver is locked!"));
+        if (LinkLock.refusesClick(level, player, pos, speaker.playsFor(), speaker.receiverLock(), ClickEdit.BUILDS)) {
             return InteractionResult.SUCCESS;
         }
-        BlockPos receiverPos = speaker.getReceiverPos();
-        if (receiverPos != null && WorldAccess
-                .blockEntityIfLoaded(level, receiverPos) instanceof ReceiverBlockEntity receiver) {
-            receiver.getSpeakers().remove(pos);
-            receiver.setChanged();
-            level.sendBlockUpdated(receiverPos, receiver.getBlockState(), receiver.getBlockState(), 3);
-        }
-        speaker.setReceiverPos(null);
-        speaker.setChanged();
-        level.sendBlockUpdated(pos, speaker.getBlockState(), speaker.getBlockState(), 3);
-        PlayerMessage.actionBar(player, Component.literal("Speaker unlinked."));
+        relink(level, speaker, speaker.getReceiverPos(), null, false);
+        PlayerMessage.actionBar(player, Component.translatable("chat.soundstage.link.speaker_unlinked"));
         return InteractionResult.SUCCESS;
     }
 
     public static InteractionResult unlinkDisplay(Level level, Player player, BlockPos pos, ScreenBlockEntity screen) {
+        if (refusesBuild(level, player, pos)) return InteractionResult.SUCCESS;
         Direction facing = screen.getBlockState().getValue(ScreenBlock.FACING);
         DisplayLayout layout = ScreenBlockEntity.findDisplay(level, pos, facing);
         List<BlockPos> members = ScreenBlockEntity.memberPositions(pos, facing, layout);
@@ -270,10 +254,7 @@ public class SpeakerLinkItem extends Item {
             if (receiverPos == null || !checkedReceivers.add(receiverPos)) {
                 continue;
             }
-            if (WorldAccess.blockEntityIfLoaded(level, receiverPos) instanceof ReceiverBlockEntity receiver
-                    && !receiver.mayControl(player)) {
-                PlayerMessage.actionBar(player,
-                        Component.literal("One of this display's receivers is locked!"));
+            if (LinkLock.refuse(player, LinkLock.refusal(level, receiverPos, member.receiverLock(), player))) {
                 return InteractionResult.SUCCESS;
             }
         }
@@ -283,20 +264,14 @@ public class SpeakerLinkItem extends Item {
             if (!(WorldAccess.blockEntityIfLoaded(level, memberPos) instanceof ScreenBlockEntity member)) {
                 continue;
             }
-            BlockPos receiverPos = member.getReceiverPos();
-            if (receiverPos == null) {
+            if (member.getReceiverPos() == null) {
                 continue;
             }
-            if (WorldAccess.blockEntityIfLoaded(level, receiverPos) instanceof ReceiverBlockEntity receiver) {
-                receiver.getScreens().remove(memberPos);
-                receiver.setChanged();
-                level.sendBlockUpdated(receiverPos, receiver.getBlockState(), receiver.getBlockState(), 3);
-            }
-            member.setReceiverPos(null);
+            relink(level, member, member.getReceiverPos(), null, true);
             unlinkedCount++;
         }
-        PlayerMessage.actionBar(player, Component.literal(
-                "Display unlinked (" + unlinkedCount + " screens)."));
+        PlayerMessage.actionBar(player, Component.translatable(
+                "chat.soundstage.link.display_unlinked", unlinkedCount));
         return InteractionResult.SUCCESS;
     }
 }

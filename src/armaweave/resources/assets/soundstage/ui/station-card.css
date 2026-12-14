@@ -1,0 +1,43 @@
+body { margin: 0; }
+.card { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; overflow: hidden; }
+.tv { position: absolute; width: 960px; height: 540px; font-family: "Noto Sans", sans-serif; color: var(--text); }
+.abs { position: absolute; }
+.bee { color: var(--accent); }
+.logo { left: 64px; top: 34px; width: 31px; height: 26px; }
+.station { left: 105px; top: 32px; height: 30px; line-height: 30px; font-size: 22px; font-weight: bold; white-space: nowrap; }
+.onair { left: 64px; top: 75px; width: 832px; height: 60px; border-radius: 20px; background: var(--card); }
+.avatar { left: 8px; top: 8px; width: 44px; height: 44px; border-radius: 22px; background: #000000; overflow: hidden;
+          display: flex; align-items: center; justify-content: center; }
+.avatar .photo { width: 44px; height: 44px; object-fit: cover; }
+.avatar .bee { width: 32px; height: 27px; }
+.name { left: 64px; width: 654px; height: 22px; line-height: 22px; font-size: 16px; font-weight: bold; }
+.sub { left: 64px; top: 30px; width: 654px; height: 22px; display: flex; align-items: center; gap: 8px; }
+.chip { height: 20px; padding: 0 8px; border: 1px solid var(--text3); border-radius: 11px; font-size: 11px;
+        font-weight: bold; color: var(--text2); display: flex; align-items: center; flex-shrink: 0; }
+.show { flex: 1; min-width: 0; height: 18px; line-height: 18px; font-size: 13px; color: var(--text2); }
+.djftw { right: 12px; top: 10px; height: 40px; padding: 0 12px; border-radius: 20px; background: var(--tonal);
+         display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: bold; }
+.djftw img { width: 18px; height: 18px; color: var(--text); }
+.art { width: 338px; height: 338px; border-radius: 28px; background: var(--card); overflow: hidden;
+       display: flex; align-items: center; justify-content: center; }
+.art .cover { width: 338px; height: 338px; object-fit: cover; }
+.art .bee { width: 169px; height: 142px; }
+.col { width: 475px; height: 345px; }
+.title { left: 24px; top: 16px; width: 427px; height: 40px; line-height: 40px; font-size: 34px; font-weight: bold; }
+.artist { left: 24px; top: 60px; width: 427px; height: 25px; line-height: 25px; font-size: 20px; color: var(--text2); }
+.times { left: 24px; top: 139px; width: 427px; height: 16px; line-height: 16px; display: flex;
+         justify-content: space-between; font-size: 12px; font-weight: bold; color: var(--text3); }
+.vote { top: 178px; width: 120px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.vote .circle { width: 56px; height: 56px; border-radius: 28px; background: var(--tonal); display: flex;
+                align-items: center; justify-content: center; }
+.vote .circle img { width: 24px; height: 24px; color: var(--text); }
+.vote span { font-size: 12px; line-height: 16px; font-weight: bold; color: var(--text2); white-space: nowrap; }
+.tile { top: 271px; height: 64px; border-radius: 20px; background: var(--card); }
+.tile .pic { left: 8px; top: 8px; width: 48px; height: 48px; border-radius: 12px; background: var(--tonal);
+    overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.tile .pic .cover { width: 48px; height: 48px; object-fit: cover; }
+.tile .pic .bee { width: 24px; height: 20px; }
+.tile .label { left: 68px; top: 7px; height: 14px; line-height: 14px; font-size: 11px; font-weight: bold;
+    color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .t { left: 68px; top: 21px; height: 19px; line-height: 19px; font-size: 15px; font-weight: bold; }
+.tile .a { left: 68px; top: 40px; height: 17px; line-height: 17px; font-size: 13px; color: var(--text2); }

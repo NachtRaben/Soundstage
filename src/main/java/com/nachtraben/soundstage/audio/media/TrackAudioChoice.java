@@ -50,6 +50,16 @@ final class TrackAudioChoice {
         }
     }
 
+    void unread() {
+        SoundChoices told = host;
+        if (told != null) told.unread(identifier);
+    }
+
+    void undecodable() {
+        SoundChoices told = host;
+        if (told != null) told.undecodable(identifier);
+    }
+
     void withdraw() {
         synchronized (this) {
             entries = null;

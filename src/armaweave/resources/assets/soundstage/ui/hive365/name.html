@@ -1,0 +1,28 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="inter.css">
+    <link rel="stylesheet" href="dialog.css">
+</head>
+<body>
+<div class="dialog-screen" style="{colours}">
+    <form class="dialog" role="dialog" onsubmit="save" aria-label="{$t.gui.soundstage.hive.name.title}">
+        <div class="badge"><img src="{icon}" alt=""></div>
+        <div class="dt">{$t.gui.soundstage.hive.name.title}</div>
+        <div class="ds">{$t.gui.soundstage.hive.name.subtitle}</div>
+        <div class="dl">{$t.gui.soundstage.hive.name.label}</div>
+        <div class="namerow" if="!keyed">
+            <input value="{name}" oninput="name($value)" aria-label="{$t.gui.soundstage.hive.name.label}">
+            <button class="suggest" type="button" onclick="suggest" aria-label="{$t.gui.soundstage.hive.name.suggest}"><img src="icon:shuffle" alt=""></button>
+        </div>
+        <div class="locked" if="keyed">{lockedName}</div>
+        <div class="dh" if="!keyed">{$t.gui.soundstage.hive.name.hint}</div>
+        <div class="dh" if="keyed">{$t.gui.soundstage.page.station_settings.name_server_hint}</div>
+        <button class="save" if="voting" onclick="save">{actionLabel}</button>
+        <button class="save" else onclick="save">{$t.gui.soundstage.hive.name.save}</button>
+        <button class="cancel" onclick="close">{$t.gui.soundstage.hive.cancel}</button>
+    </form>
+</div>
+</body>
+</html>

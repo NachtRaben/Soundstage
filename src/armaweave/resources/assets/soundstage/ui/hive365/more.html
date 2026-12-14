@@ -1,0 +1,49 @@
+<div class="pg wide2">
+<div class="ptitle">{$t.gui.soundstage.hive.nav.more}</div>
+<div class="more-cols">
+<div class="more-col scroll">
+    <div class="more-in">
+    <div class="label sec">{$t.gui.soundstage.hive.more.news}</div>
+    <div class="card col">
+        <div class="empty" if="!hasNews" >{$t.gui.soundstage.hive.news.empty}</div>
+        <div class="col" each="n, i in news2">
+            <div class="divider" if="i > 0"></div>
+            <div class="news-row press" id="news-row-{i}">
+                <include src="news-row.html"></include>
+            </div>
+        </div>
+        <div class="divider" if="hasNews"></div>
+        <div class="see-all press" id="news-all" if="hasNews"><span class="link">{$t.gui.soundstage.hive.listen.see_all}</span><img src="icon:chevron-right"></div>
+    </div>
+    <div class="label sec gap">{$t.gui.soundstage.hive.more.community}</div>
+    <div class="card col">
+        <div class="mrow press" id="link-discord"><img class="ic" src="icon:users"><span class="l grow">{$t.gui.soundstage.hive.more.discord}</span><img class="end" src="icon:external-link"></div>
+        <div class="divider"></div>
+        <div class="mrow press" id="link-dj"><img class="ic" src="icon:mic"><span class="l grow">{$t.gui.soundstage.hive.more.become_dj}</span><img class="end" src="icon:external-link"></div>
+        <div class="divider"></div>
+        <div class="mrow press" id="link-ingame"><img class="ic" src="icon:radio"><span class="l grow">{$t.gui.soundstage.hive.more.in_game}</span><img class="end" src="icon:external-link"></div>
+    </div>
+    </div>
+</div>
+<div class="more-col scroll" id="more-col">
+    <div class="more-in">
+        <div class="label sec">{$t.gui.soundstage.hive.more.settings}</div>
+        <div class="card col">
+            <div class="mrow press" id="set-name">
+                <div class="col grow"><div class="l">{$t.gui.soundstage.hive.name.label}</div><div class="h clip">{voteName}</div></div>
+                <img class="end" src="icon:chevron-right" if="!keyed">
+            </div>
+            <div class="divider"></div>
+            <div class="mrow press" id="set-match">
+                <div class="col grow"><div class="l">{$t.gui.soundstage.hive.more.match_art}</div><div class="h hint">{$t.gui.soundstage.hive.more.match_art_hint}</div></div>
+                <div class="switch" class:on="matchArtwork"><div class="abs knob"></div></div>
+            </div>
+        </div>
+        <div class="label sec gap">{$t.gui.soundstage.hive.more.about}</div>
+        <div class="card col">
+            <div class="mrow press" id="link-privacy"><img class="ic" src="icon:shield"><span class="l grow">{$t.gui.soundstage.hive.more.privacy}</span><img class="end" src="icon:external-link"></div>
+        </div>
+    </div>
+</div>
+</div>
+</div>

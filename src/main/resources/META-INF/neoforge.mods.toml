@@ -7,11 +7,11 @@ modId = "${mod_id}"
 version = "${mod_version}"
 displayName = "Soundstage"
 authors = "NachtRaben"
-credits = "Sound through LavaPlayer and youtube-source; pictures decoded by JCodec; films and videos prepared by FFmpeg on the server."
+credits = "Sound through LavaPlayer and youtube-source; films read and pictures decoded by ArmaWeave's media module."
 description = '''
 Speakers, a receiver and screens to build into your world.
 
-The receiver plays YouTube, SoundCloud, Bandcamp, Vimeo and Twitch, files from the server's media folder, or whatever your own computer is playing, through every speaker linked to it. The speakers stay in time with each other, can be set up for stereo or 5.1, and their cones move with the music. Link a wall of screens and videos, films and streams play on it, with subtitles.
+The receiver plays YouTube, SoundCloud, Bandcamp, Vimeo and Twitch, or files from the server's media folder through every speaker linked to it. The speakers stay in time with each other, can be set up for stereo or 5.1, and their cones move with the music. Link a wall of screens and videos, films and streams play on it, with subtitles.
 '''
 logoFile = "assets/soundstage/icon.png"
 logoBlur = false
@@ -19,13 +19,10 @@ logoBlur = false
 [[mixins]]
 config = "soundstage-common.mixins.json"
 
-[[mixins]]
-config = "soundstage-sodium.mixins.json"
-
 [[dependencies.${mod_id}]]
 modId = "neoforge"
 type = "required"
-versionRange = "[21.1.248,)"
+versionRange = "${neoforge_range}"
 ordering = "NONE"
 side = "BOTH"
 
@@ -39,20 +36,34 @@ side = "BOTH"
 [[dependencies.${mod_id}]]
 modId = "armalib"
 type = "required"
-versionRange = "[0,)"
+versionRange = "${armalib_range}"
 ordering = "AFTER"
 side = "BOTH"
 
 [[dependencies.${mod_id}]]
 modId = "armalib_audio"
 type = "required"
-versionRange = "[0,)"
+versionRange = "${armalib_range}"
 ordering = "AFTER"
 side = "BOTH"
 
 [[dependencies.${mod_id}]]
 modId = "armalib_config"
 type = "required"
-versionRange = "[0,)"
+versionRange = "${armalib_range}"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.${mod_id}]]
+modId = "armalib_media"
+type = "required"
+versionRange = "${armalib_range}"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.${mod_id}]]
+modId = "armalib_render"
+type = "required"
+versionRange = "${armalib_range}"
 ordering = "AFTER"
 side = "BOTH"

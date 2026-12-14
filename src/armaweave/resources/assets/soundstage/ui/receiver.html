@@ -1,0 +1,121 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="fonts.css">
+    <link rel="stylesheet" href="theme.css">
+    <link rel="stylesheet" href="receiver.css">
+    <link rel="stylesheet" href="hive365/marquee.css">
+    <link rel="stylesheet" href="stats.css">
+    <link rel="stylesheet" href="canvas.css">
+    <link rel="stylesheet" href="speaker-part.css">
+    <link rel="stylesheet" href="decoders-part.css">
+</head>
+<body>
+<div class="screen">
+    <div class="panel fill" class:inactive="inactive">
+        <header>
+            <img src="{receiver.partyBox ? 'icon:speaker' : 'icon:music'}" alt="">
+            <span class="title">{receiver.name}</span>
+            <span class="badge lock" if="receiver.locked" title="{$t.gui.soundstage.receiver.locked_hint}">
+                <img src="icon:lock" alt="">{$t.gui.soundstage.page.common.locked}</span>
+            <span class="grow"></span>
+            <button class="pill" onclick="popOut" if="!popped" title="{$t.gui.soundstage.page.popout.button}">
+                <img src="icon:popout" alt="">{$t.gui.soundstage.page.popout.label}</button>
+            <span class="window-buttons" if="$window.controls">
+                <button class="icon" onclick="$minimize" title="{$t.gui.soundstage.page.window.minimise}" aria-label="{$t.gui.soundstage.page.window.minimise}">
+                    <img src="icon:minimize" alt=""></button>
+                <button class="icon" onclick="$maximize" title="{$window.maximized ? $t('gui.soundstage.page.window.restore') : $t('gui.soundstage.page.window.maximise')}"
+                                aria-label="{$window.maximized ? $t('gui.soundstage.page.window.restore') : $t('gui.soundstage.page.window.maximise')}">
+                    <img src="{$window.maximized ? 'icon:restore' : 'icon:maximize'}" alt=""></button>
+                <button class="icon close" onclick="$closeWindow" title="{$t.gui.soundstage.receiver.close}" aria-label="{$t.gui.soundstage.receiver.close}">
+                    <img src="icon:close" alt=""></button>
+            </span>
+            <button class="icon" if="!$window.controls" onclick="close" title="{$t.gui.soundstage.receiver.close}" aria-label="{$t.gui.soundstage.receiver.close}"><img src="icon:close" alt=""></button>
+        </header>
+        <div class="inactive-note" if="inactive">{$t.gui.soundstage.page.popout.out_of_range}</div>
+        <div class="body">
+            <nav class="side" if="!settingsMode">
+                <button id="tab-now" class:active="tab == 'now'" onclick="tab('now')" title="{$t.gui.soundstage.page.receiver.now_playing}"><img src="icon:play" alt=""><span class="label">{$t.gui.soundstage.page.receiver.now_playing}</span></button>
+                <button id="tab-library" class:active="tab == 'library'" onclick="tab('library')" if="player.browseAvailable" title="{$t.gui.soundstage.page.receiver.library}">
+                    <img src="icon:folder" alt=""><span class="label">{$t.gui.soundstage.page.receiver.library}</span></button>
+                <button id="tab-speakers" class:active="tab == 'speakers'" onclick="tab('speakers')" if="!receiver.partyBox" title="{$t.gui.soundstage.receiver.tab.speakers}">
+                    <img src="icon:speaker" alt=""><span class="label">{$t.gui.soundstage.receiver.tab.speakers}</span></button>
+                <button id="tab-displays" class:active="tab == 'displays'" class:attention="receiver.setupNeeded" onclick="tab('displays')" if="!receiver.partyBox" title="{$t.gui.soundstage.receiver.tab.displays}">
+                    <img src="icon:display" alt=""><span class="label">{$t.gui.soundstage.receiver.tab.displays}</span></button>
+                <button onclick="receiver.openShare" if="receiver.shareAvailable" title="{receiver.shareTitle}">
+                    <img src="icon:mic" alt=""><span class="label">{receiver.shareTitle}</span></button>
+                <button id="tab-settings" class="foot" class:attention="receiver.setupNeeded" onclick="openSettings"
+                        title="{receiver.setupNeeded ? $t('gui.soundstage.page.settings.setup_needed') : $t('gui.soundstage.page.receiver.settings')}">
+                    <img src="icon:settings" alt=""><span class="label">{$t.gui.soundstage.page.receiver.settings}</span></button>
+            </nav>
+            <nav class="side" if="settingsMode">
+                <button id="tab-back" onclick="back" title="{$t.gui.soundstage.page.settings.back}">
+                    <img src="icon:left" alt=""><span class="label">{$t.gui.soundstage.page.settings.back}</span></button>
+                <button id="tab-receiver" class:active="tab == 'receiver'" onclick="tab('receiver')" title="{receiver.partyBox ? $t('gui.soundstage.page.settings.this_party_box') : $t('gui.soundstage.page.settings.this_receiver')}">
+                    <img src="{receiver.partyBox ? 'icon:speaker' : 'icon:music'}" alt=""><span class="label">{receiver.partyBox ? $t('gui.soundstage.page.settings.this_party_box') : $t('gui.soundstage.page.settings.this_receiver')}</span></button>
+                <div class="side-label">{$t.gui.soundstage.page.common.just_for_you}</div>
+                <button id="tab-look" class:active="tab == 'look'" onclick="tab('look')" title="{$t.gui.soundstage.page.settings.look}">
+                    <img src="icon:look" alt=""><span class="label">{$t.gui.soundstage.page.settings.look}</span></button>
+                <button id="tab-notices" class:active="tab == 'notices'" onclick="tab('notices')" title="{$t.gui.soundstage.page.settings.notices}">
+                    <img src="icon:bell" alt=""><span class="label">{$t.gui.soundstage.page.settings.notices}</span></button>
+                <button id="tab-decoders" class:active="tab == 'decoders'" class:attention="receiver.setupNeeded" onclick="tab('decoders')" if="!receiver.partyBox" title="{$t.gui.soundstage.page.decoders.title}">
+                    <img src="icon:sliders" alt=""><span class="label">{$t.gui.soundstage.page.decoders.title}</span></button>
+                <template if="receiver.operator">
+                    <div class="side-label">{$t.gui.soundstage.page.stats.operators}</div>
+                    <button id="tab-server" class:active="tab == 'server'" onclick="tab('server')" title="{$t.gui.soundstage.page.common.server_settings}">
+                        <img src="icon:server" alt=""><span class="label">{$t.gui.soundstage.page.settings.server}</span></button>
+                    <button id="tab-stats" class:active="tab == 'stats'" onclick="tab('stats')" title="{$t.gui.soundstage.page.stats.title}">
+                        <img src="icon:chart" alt=""><span class="label">{$t.gui.soundstage.page.stats.title}</span></button>
+                </template>
+            </nav>
+            <main class="content" class:fade="tab != 'now'" class:needs-receiver="!settingsMode || tab == 'receiver' && !settings.searching">
+                <div class="page-head settings-head" if="settingsMode">
+                    <h2 if="!settings.searching">{topicTitle}</h2>
+                    <h2 if="settings.searching">{$t('gui.soundstage.page.server.results_for', settings.query)}</h2>
+                    <span class="chip tag" class:accent="topicYours" if="topicTag && !settings.searching" title="{topicTag}">{topicTag}</span>
+                    <span class="grow"></span>
+                    <input type="search" id="settings-find" class="find" placeholder="{$t.gui.soundstage.page.server.find_a_setting}"
+                           value="{settings.query}" oninput="settings.find($value)" aria-label="{$t.gui.soundstage.page.server.find_a_setting_}">
+                </div>
+                <include src="settings-search.html" if="settingsMode && settings.searching"></include>
+                <include src="now.html" if="tab == 'now'"></include>
+                <include src="library.html" if="tab == 'library'"></include>
+                <include src="speakers.html" if="tab == 'speakers'"></include>
+                <include src="displays.html" if="tab == 'displays'"></include>
+                <include src="settings-receiver.html" if="tab == 'receiver' && !settings.searching"></include>
+                <include src="settings-look.html" if="tab == 'look' && !settings.searching"></include>
+                <include src="settings-notices.html" if="tab == 'notices' && !settings.searching"></include>
+                <div class="page decoders-topic scroll" if="tab == 'decoders' && dec && !settings.searching">
+                    <include src="decoders-part.html"></include>
+                </div>
+                <include src="server-part.html" if="tab == 'server' && server && !settings.searching"></include>
+                <include src="stats.html" if="tab == 'stats' && receiver.operator && !settings.searching"></include>
+            </main>
+        </div>
+        <footer class="mini" if="tab != 'now'">
+            <img if="player.current.art" class="mini-art cover" src="{player.current.art}" alt="">
+            <span if="!player.current.art" class="mini-art placeholder"><img src="icon:music" alt=""></span>
+            <div class="mini-text">
+                <div class="mini-title marq"><span>{player.loaded ? player.current.title : $t('gui.soundstage.page.now.nothing_playing')}</span></div>
+                <div class="dim marq" if="player.loaded"><span>{player.current.artist}</span></div>
+            </div>
+            <button class="icon round" onclick="player.restart" disabled="{!receiver.editable || !player.loaded}"
+                            title="{$t.gui.soundstage.page.now.restart}" aria-label="{$t.gui.soundstage.page.now.restart}">
+                <img src="icon:previous" alt=""></button>
+            <button class="icon round" onclick="player.toggle" disabled="{!receiver.editable}"
+                            title="{player.playing ? $t('gui.soundstage.player.pause') : $t('gui.soundstage.player.play')}" aria-label="{player.playing ? $t('gui.soundstage.player.pause') : $t('gui.soundstage.player.play')}">
+                <img src="{player.playing ? 'icon:pause' : 'icon:play'}" alt=""></button>
+            <button class="icon round" onclick="player.next" disabled="{!receiver.editable}" title="{$t.gui.soundstage.player.skip}" aria-label="{$t.gui.soundstage.player.skip}">
+                <img src="icon:next" alt=""></button>
+            <button class="icon round" onclick="player.stop" disabled="{!receiver.editable}" title="{$t.gui.soundstage.player.stop}" aria-label="{$t.gui.soundstage.player.stop}">
+                <img src="icon:stop" alt=""></button>
+            <span class="mini-clock" if="player.loaded">{player.elapsed} / {player.current.length}</span>
+            <input type="range" class="mini-progress" min="0" max="{player.current.seconds}" value="{player.position}"
+                          oninput="player.seekPreview($value)" onchange="player.seek($value)"
+                          if="player.loaded && !player.current.live" disabled="{!receiver.editable}" aria-label="{$t.gui.soundstage.page.receiver.position}">
+        </footer>
+    </div>
+</div>
+</body>
+</html>
