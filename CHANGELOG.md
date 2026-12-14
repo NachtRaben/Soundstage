@@ -1,8 +1,8 @@
 # Changelog
 
-Newest first. Each section is pasted into Modrinth and CurseForge as that version's changelog.
+Newest first.
 
-## 1.1.0
+## 1.1.1
 
 ### Before you update
 
@@ -71,6 +71,8 @@ Newest first. Each section is pasted into Modrinth and CurseForge as that versio
 - Each game version works with any NeoForge build for it. Fabric needs Fabric Loader 0.19 or newer.
 - The server stops making video nobody has watched for five minutes, and a modified game can't slow the server or flood other players.
 - Add-ons can now extend Soundstage. The first three are Share, Visualizers and Media Servers.
+- If YouTube asks the server to sign in, run `/soundstage oauth vr` or use the Android VR row on Server settings; it plays the full picture with nothing else to set up.
+- When YouTube changes on its side and videos stop playing, operators are told in chat to check https://armadeus.net/soundstage/ for the Soundstage YouTube Update, a quick fix between releases. The server log and Server settings show which YouTube support is running.
 
 ### Fixes
 

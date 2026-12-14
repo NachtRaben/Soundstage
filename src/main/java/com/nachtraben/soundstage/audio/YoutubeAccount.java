@@ -2,10 +2,12 @@ package com.nachtraben.soundstage.audio;
 
 import com.nachtraben.soundstage.config.SoundstageConfig;
 import com.nachtraben.soundstage.core.OAuthPrompt;
+import com.nachtraben.soundstage.core.YoutubeSignIn;
 import com.sedmelluq.discord.lavaplayer.tools.JsonBrowser;
 import dev.armadeus.armalib.core.thread.DaemonThreads;
 import dev.armadeus.armalib.net.ScreenedHttp;
 import dev.lavalink.youtube.YoutubeAudioSourceManager;
+import dev.lavalink.youtube.http.OauthClient;
 import dev.lavalink.youtube.http.YoutubeOauth2Handler;
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
@@ -15,12 +17,12 @@ import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.EnumMap;
 import java.util.List;
-import java.util.Objects;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
-import java.util.regex.Pattern;
 
 public final class YoutubeAccount {
     private static final Logger LOGGER = LoggerFactory.getLogger("Soundstage");
@@ -34,6 +36,7 @@ public final class YoutubeAccount {
     public static final String NOTE_NOT_REVOKED = "gui.soundstage.server.account.not_revoked";
     public static final String NOTE_YOUTUBE_OFF = "gui.soundstage.server.account.youtube_off";
     public static final String PROBLEM_BUSY = "gui.soundstage.server.account.busy";
+    public static final String PROBLEM_OTHER_ACCOUNT = "gui.soundstage.server.account.other";
     public static final String PROBLEM_EXPIRED = "gui.soundstage.server.account.expired";
     public static final String PROBLEM_DENIED = "gui.soundstage.server.account.denied";
     public static final String PROBLEM_FAILED = "gui.soundstage.server.account.failed";
@@ -43,10 +46,38 @@ public final class YoutubeAccount {
     private static final ScreenedHttp GOOGLE = rules().build();
     private static final long RECHECK_NANOS = 60_000_000_000L;
     private static final long SIGN_IN_LIMIT_NANOS = 15 * 60_000_000_000L;
-    // A refused refresh comes back as a 4xx status before the handler reads Google's error field.
-    private static final Pattern REFUSED = Pattern.compile("Invalid status code for .*: 4\\d\\d|returned error");
 
-    public record SignIn(UUID player, String address, String code) {}
+    // youtube-source keeps two sign-ins apart, each with its own token: the TV clients' and Android VR's, which needs
+    // no player script.
+    public enum Account {
+        TV, VR;
+
+        public String label() {
+            return YoutubeSignIn.name(client());
+        }
+
+        String token() {
+            return YoutubeSignIn.token(SoundstageConfig.get(), client());
+        }
+
+        void store(String token) {
+            if (this == TV) {
+                SoundstageConfig.get().setOauthRefreshToken(token);
+            } else {
+                SoundstageConfig.get().setVrOauthRefreshToken(token);
+            }
+        }
+
+        OauthClient client() {
+            return this == TV ? OauthClient.TV : OauthClient.VR;
+        }
+
+        YoutubeOauth2Handler handler(YoutubeAudioSourceManager source) {
+            return YoutubeSignIn.handler(source, client());
+        }
+    }
+
+    public record SignIn(UUID player, Account account, String address, String code) {}
 
     // What a sign-in tells whoever started it, on the server thread: the code to enter, then how it ended.
     public interface SignInListener {
@@ -71,22 +102,24 @@ public final class YoutubeAccount {
         }
     }
 
-    private record Flow(UUID player, AtomicBoolean cancelled) {}
+    private record Flow(UUID player, Account account, AtomicBoolean cancelled) {}
 
     private record Checked(int token, String state, long atNanos) {}
 
-    private static final AtomicBoolean CHECKING_NOW = new AtomicBoolean();
-    private static volatile Checked checked;
+    // What the server last learned of one account.
+    private static final class Known {
+        final AtomicBoolean checking = new AtomicBoolean();
+        volatile Checked checked;
+        volatile boolean notRevoked;
+    }
+
+    private static final Map<Account, Known> KNOWN = new EnumMap<>(Map.of(Account.TV, new Known(),
+            Account.VR, new Known()));
     private static final Object FLOW_LOCK = new Object();
     private static Flow flow;
     private static volatile SignIn signIn;
-    private static volatile boolean notRevoked;
 
     private YoutubeAccount() {}
-
-    private static String token() {
-        return Objects.requireNonNullElse(SoundstageConfig.get().oauthRefreshToken(), "");
-    }
 
     // Built on first use, so the page answers before any receiver has played.
     private static YoutubeAudioSourceManager source() {
@@ -97,17 +130,37 @@ public final class YoutubeAccount {
         return !SoundstageConfig.get().enableYoutube();
     }
 
-    public static String state() {
-        String token = token();
-        if (token.isEmpty()) return OUT;
-        Checked last = checked;
-        if (last != null && last.token() == token.hashCode()) return last.state();
-        return CHECKING_NOW.get() || !youtubeOff() ? CHECKING : UNKNOWN;
+    // The LAN host is offered a sign-in when the account has no token, or the last check found it refused.
+    static boolean wantsSignIn(Account account) {
+        String token = account.token();
+        Checked last = KNOWN.get(account).checked;
+        return wantsSignIn(token, last != null && last.token() == token.hashCode() ? last.state() : null);
     }
 
-    public static String note() {
-        if (notRevoked && token().isEmpty()) return NOTE_NOT_REVOKED;
-        return youtubeOff() && !token().isEmpty() ? NOTE_YOUTUBE_OFF : "";
+    static boolean wantsSignIn(String token, String checked) {
+        return token.isEmpty() || BROKEN.equals(checked);
+    }
+
+    public static String state(Account account) {
+        String token = account.token();
+        if (token.isEmpty()) return OUT;
+        Known known = KNOWN.get(account);
+        Checked last = known.checked;
+        String checked = last != null && last.token() == token.hashCode() ? last.state() : null;
+        boolean inUse = AudioManagerState.created() && AudioManager.get().youtubeSignedIn(account.client());
+        return shown(checked, inUse, known.checking.get(), youtubeOff());
+    }
+
+    // Google taking the token is not enough for IN: the source in place must hold an access token from it too, which
+    // it lacks while it is still signing in, or when Google could not be reached as it was made.
+    static String shown(String checked, boolean sourceSignedIn, boolean checking, boolean youtubeOff) {
+        if (checked == null) return checking || !youtubeOff ? CHECKING : UNKNOWN;
+        return checked.equals(IN) && !sourceSignedIn ? CHECKING : checked;
+    }
+
+    public static String note(Account account) {
+        if (KNOWN.get(account).notRevoked && account.token().isEmpty()) return NOTE_NOT_REVOKED;
+        return youtubeOff() && !account.token().isEmpty() ? NOTE_YOUTUBE_OFF : "";
     }
 
     public static SignIn signIn() {
@@ -115,39 +168,33 @@ public final class YoutubeAccount {
     }
 
     // A fresh access token proves the refresh token works; createNewAccessToken leaves the handler untouched.
-    public static void check(boolean force, Runnable changed) {
-        String token = token();
+    public static void check(Account account, boolean force, Runnable changed) {
+        String token = account.token();
         if (token.isEmpty() || youtubeOff()) return;
-        YoutubeAudioSourceManager source = source();
-        Checked last = checked;
+        // Made here, on the server thread, if no receiver has played yet.
+        AudioManager.get();
+        Known known = KNOWN.get(account);
+        Checked last = known.checked;
         if (!force && last != null && last.token() == token.hashCode()
                 && System.nanoTime() - last.atNanos() < RECHECK_NANOS) {
             return;
         }
-        if (!CHECKING_NOW.compareAndSet(false, true)) return;
-        YoutubeOauth2Handler handler = source.getOauth2Handler();
+        if (!known.checking.compareAndSet(false, true)) return;
         DaemonThreads.create("Soundstage-YouTube-Check", () -> {
             String state;
             try {
-                handler.createNewAccessToken(token);
+                account.handler(source()).createNewAccessToken(token);
                 state = IN;
             } catch (RuntimeException e) {
-                state = refused(e) ? BROKEN : UNKNOWN;
-                LOGGER.info("The YouTube sign-in check answered {} ({})", state, reason(e));
+                state = YoutubeSignIn.refused(e) ? BROKEN : UNKNOWN;
+                LOGGER.info("The YouTube {} sign-in check answered {} ({})", account, state, reason(e));
             } finally {
-                CHECKING_NOW.set(false);
+                known.checking.set(false);
             }
-            checked = new Checked(token.hashCode(), state, System.nanoTime());
+            known.checked = new Checked(token.hashCode(), state, System.nanoTime());
             changed.run();
         }).start();
         changed.run();
-    }
-
-    private static boolean refused(Throwable e) {
-        for (Throwable t = e; t != null; t = t.getCause()) {
-            if (t.getMessage() != null && REFUSED.matcher(t.getMessage()).find()) return true;
-        }
-        return false;
     }
 
     private static String reason(Throwable e) {
@@ -157,20 +204,24 @@ public final class YoutubeAccount {
     }
 
     // One sign-in at a time for the whole server, held from the press, before Google has answered with a code.
-    public static String startSignIn(UUID player, MinecraftServer server, SignInListener listener) {
+    public static String startSignIn(Account account, UUID player, MinecraftServer server, SignInListener listener) {
         if (youtubeOff()) return NOTE_YOUTUBE_OFF;
-        YoutubeAudioSourceManager source = source();
-        Flow mine = new Flow(player, new AtomicBoolean());
+        // Made here, on the server thread, if no receiver has played yet.
+        AudioManager.get();
+        Flow mine = new Flow(player, account, new AtomicBoolean());
         synchronized (FLOW_LOCK) {
-            if (flow != null) return flow.player().equals(player) ? null : PROBLEM_BUSY;
+            Flow running = flow;
+            if (running != null) return refusal(running.account(), running.player(), account, player);
             flow = mine;
         }
         AtomicBoolean cancelled = mine.cancelled();
-        YoutubeOauth2Handler handler = source.getOauth2Handler();
+        Known known = KNOWN.get(account);
         DaemonThreads.create("Soundstage-YouTube-SignIn", () -> {
             String outcome = null;
+            String granted = null;
             try {
-                JsonBrowser response = handler.fetchDeviceCode();
+                // Asked of the source in place each time: one replaced during the sign-in is shut down once unused.
+                JsonBrowser response = account.handler(source()).fetchDeviceCode();
                 String address = response.get("verification_url").text();
                 String code = response.get("user_code").text();
                 String device = response.get("device_code").text();
@@ -180,7 +231,7 @@ public final class YoutubeAccount {
                     outcome = PROBLEM_FAILED;
                     return;
                 }
-                SignIn shown = new SignIn(player, address, code);
+                SignIn shown = new SignIn(player, account, address, code);
                 synchronized (FLOW_LOCK) {
                     if (flow != mine) return;
                     signIn = shown;
@@ -194,7 +245,7 @@ public final class YoutubeAccount {
                     }
                     Thread.sleep(interval);
                     if (cancelled.get()) return;
-                    JsonBrowser answer = handler.fetchRefreshToken(device);
+                    JsonBrowser answer = account.handler(source()).fetchRefreshToken(device);
                     if (!answer.get("error").isNull()) {
                         String error = answer.get("error").text();
                         if (error.equals("authorization_pending")) continue;
@@ -212,13 +263,7 @@ public final class YoutubeAccount {
                         return;
                     }
                     outcome = IN;
-                    server.execute(() -> {
-                        SoundstageConfig.get().setOauthRefreshToken(token);
-                        source.useOauth2(token, true);
-                        notRevoked = false;
-                        checked = new Checked(token.hashCode(), IN, System.nanoTime());
-                        LOGGER.info("The server was signed in to YouTube");
-                    });
+                    granted = token;
                     return;
                 }
             } catch (InterruptedException e) {
@@ -233,11 +278,51 @@ public final class YoutubeAccount {
                         signIn = null;
                     }
                 }
-                String ended = cancelled.get() ? null : outcome;
-                server.execute(() -> listener.ended(ended));
+                String token = granted;
+                if (token != null) {
+                    server.execute(() -> signedIn(account, known, token, server, listener));
+                } else {
+                    String told = told(null, cancelled.get(), outcome, null, null);
+                    server.execute(() -> listener.ended(told));
+                }
             }
         }).start();
         return null;
+    }
+
+    private static void signedIn(Account account, Known known, String token, MinecraftServer server,
+                                 SignInListener listener) {
+        account.store(token);
+        known.notRevoked = false;
+        known.checked = new Checked(token.hashCode(), IN, System.nanoTime());
+        LOGGER.info("The server was signed in to YouTube ({})", account);
+        // The source in place signs in on its own thread; whoever signed in is told how that went once it has.
+        AudioManager.get().signInYoutube(account.client(), token).whenComplete((taken, failure) ->
+                server.execute(() -> {
+                    known.checked = new Checked(token.hashCode(), kept(taken, failure), System.nanoTime());
+                    listener.ended(told(token, false, IN, taken, failure));
+                }));
+    }
+
+    // The one thing a sign-in tells whoever started it. A token Google granted counts even when a cancel came after
+    // it, and is told by how the source in place took it; without one, a cancel tells nothing.
+    static String told(String granted, boolean cancelled, String outcome, YoutubeSignIn.Outcome taken,
+                       Throwable failure) {
+        if (granted == null) return cancelled ? null : outcome;
+        return failure == null && taken != YoutubeSignIn.Outcome.REFUSED ? IN : PROBLEM_FAILED;
+    }
+
+    // What the row keeps of a granted token: a source that could not reach Google signs in once it can, so the row
+    // reads checking until then; one that failed otherwise leaves the token unchecked.
+    static String kept(YoutubeSignIn.Outcome taken, Throwable failure) {
+        if (failure != null) return UNKNOWN;
+        return taken == YoutubeSignIn.Outcome.REFUSED ? BROKEN : IN;
+    }
+
+    // What a second press gets while a sign-in runs: null when it is the same player's own, running again.
+    static String refusal(Account running, UUID runningPlayer, Account asked, UUID player) {
+        if (running != asked) return PROBLEM_OTHER_ACCOUNT;
+        return runningPlayer.equals(player) ? null : PROBLEM_BUSY;
     }
 
     public static void cancelSignIn(UUID player) {
@@ -249,18 +334,25 @@ public final class YoutubeAccount {
         }
     }
 
-    public static void signOut(MinecraftServer server, Runnable changed) {
-        String token = token();
+    public static void signOut(Account account, MinecraftServer server, Runnable changed) {
+        String token = account.token();
         if (token.isEmpty()) return;
+        Known known = KNOWN.get(account);
         DaemonThreads.create("Soundstage-YouTube-SignOut", () -> {
             boolean revoked = revoke(token);
             server.execute(() -> {
-                if (AudioManagerState.created()) source().getOauth2Handler().setRefreshToken("", true);
-                SoundstageConfig.get().setOauthRefreshToken("");
-                checked = null;
-                notRevoked = !revoked;
-                LOGGER.info("The server was signed out of YouTube from Server settings{}",
-                        revoked ? "" : "; Google could not be reached to revoke the sign-in");
+                // A sign-in another operator finished meanwhile saved a newer token, which stays.
+                if (account.token().equals(token)) {
+                    account.store("");
+                    // Cleared on the source's own thread after any rebuild already signing in with the old token.
+                    if (AudioManagerState.created()) AudioManager.get().signOutYoutube(account.client());
+                    known.checked = null;
+                    known.notRevoked = !revoked;
+                    LOGGER.info("The server was signed out of YouTube ({}) from Server settings{}", account,
+                            revoked ? "" : "; Google could not be reached to revoke the sign-in");
+                } else {
+                    LOGGER.info("An earlier YouTube sign-in ({}) was signed out; the newer one stays", account);
+                }
                 changed.run();
             });
         }).start();

@@ -12,6 +12,9 @@ public interface AudioSourceSettings {
 
     default String oauthRefreshToken() { return ""; }
 
+    // Android VR's own sign-in, apart from the TV clients' one above.
+    default String vrOauthRefreshToken() { return ""; }
+
     default String poToken() { return ""; }
 
     default String visitorData() { return ""; }

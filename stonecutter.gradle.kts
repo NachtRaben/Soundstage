@@ -2,6 +2,8 @@ plugins {
     id("dev.kikugie.stonecutter")
     // ArmaLib's constants and replacements, shared with every mod; this script adds Soundstage's own.
     id("armalib.stonecutter")
+    // Release checks fail while a pinned dependency has a newer stable patch or minor, or a known advisory.
+    id("armalib.dependencies")
 }
 
 buildscript {

@@ -1,5 +1,6 @@
 package com.nachtraben.soundstage.audio.media;
 
+import com.nachtraben.soundstage.core.CurrentSource;
 import com.nachtraben.soundstage.core.video.CueTrack;
 import com.nachtraben.soundstage.core.video.ModuleFeed;
 import com.nachtraben.soundstage.core.video.YoutubeAudioTracks;
@@ -19,6 +20,7 @@ import org.slf4j.LoggerFactory;
 import java.io.DataInput;
 import java.io.IOException;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 
 public final class YoutubeVideoSourceManager extends YoutubeAudioSourceManager {
@@ -27,10 +29,11 @@ public final class YoutubeVideoSourceManager extends YoutubeAudioSourceManager {
 
     interface Streaming {
 
-        // Chosen within the room's codecs and bandwidth (null keeps the plain choice), in the track's language.
+        // Chosen within the room's codecs and bandwidth (null keeps the plain choice), in the track's language, from a
+        // client whose streams have not failed this video.
         YoutubeStreams.Streams resolve(YoutubeAudioSourceManager source, String videoId, int targetHeight,
-                                       boolean surround, YoutubeAudioTracks.Track track, PictureRoom room)
-                throws IOException;
+                                       boolean surround, YoutubeAudioTracks.Track track, PictureRoom room,
+                                       Set<String> failedClients) throws IOException;
 
         default List<YoutubeAudioTracks.Track> audioTracks(YoutubeAudioSourceManager source, String videoId) {
             return List.of();
@@ -48,8 +51,8 @@ public final class YoutubeVideoSourceManager extends YoutubeAudioSourceManager {
         }
 
         default YoutubeStreams.Streams resolveSound(YoutubeAudioSourceManager source, String videoId,
-                                                    boolean surround, YoutubeAudioTracks.Track track)
-                throws IOException {
+                                                    boolean surround, YoutubeAudioTracks.Track track,
+                                                    Set<String> failedClients) throws IOException {
             throw new IOException("this source of streams has no sound-only copies");
         }
 
@@ -85,16 +88,16 @@ public final class YoutubeVideoSourceManager extends YoutubeAudioSourceManager {
 
         @Override
         public YoutubeStreams.Streams resolveSound(YoutubeAudioSourceManager source, String videoId,
-                                                   boolean surround, YoutubeAudioTracks.Track track)
-                throws IOException {
-            return YoutubeStreams.resolveSound(source, videoId, surround, track);
+                                                   boolean surround, YoutubeAudioTracks.Track track,
+                                                   Set<String> failedClients) throws IOException {
+            return YoutubeStreams.resolveSound(source, videoId, surround, track, failedClients);
         }
 
         @Override
         public YoutubeStreams.Streams resolve(YoutubeAudioSourceManager source, String videoId, int targetHeight,
-                                              boolean surround, YoutubeAudioTracks.Track track, PictureRoom room)
-                throws IOException {
-            return YoutubeStreams.resolve(source, videoId, targetHeight, surround, track, room);
+                                              boolean surround, YoutubeAudioTracks.Track track, PictureRoom room,
+                                              Set<String> failedClients) throws IOException {
+            return YoutubeStreams.resolve(source, videoId, targetHeight, surround, track, room, failedClients);
         }
 
         @Override
@@ -115,18 +118,27 @@ public final class YoutubeVideoSourceManager extends YoutubeAudioSourceManager {
     };
 
     private final Streaming streaming;
+    private final CurrentSource<YoutubeAudioSourceManager> current;
 
-    public YoutubeVideoSourceManager(YoutubeSourceOptions options, Client... clients) {
-        this(options, clients, REAL);
+    public YoutubeVideoSourceManager(YoutubeSourceOptions options, Client[] clients,
+                                     CurrentSource<YoutubeAudioSourceManager> current) {
+        this(options, clients, REAL, current);
     }
 
-    YoutubeVideoSourceManager(YoutubeSourceOptions options, Client[] clients, Streaming streaming) {
+    YoutubeVideoSourceManager(YoutubeSourceOptions options, Client[] clients, Streaming streaming,
+                              CurrentSource<YoutubeAudioSourceManager> current) {
         super(options, clients);
         this.streaming = streaming;
+        this.current = current;
     }
 
     Streaming streaming() {
         return streaming;
+    }
+
+    // Where a track takes its source as it starts: the server's source in place, which may be newer than this one.
+    CurrentSource<YoutubeAudioSourceManager> current() {
+        return current;
     }
 
     @Override

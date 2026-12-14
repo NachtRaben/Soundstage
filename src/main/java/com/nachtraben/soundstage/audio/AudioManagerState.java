@@ -5,6 +5,7 @@ import com.sedmelluq.discord.lavaplayer.tools.FriendlyException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.ref.WeakReference;
@@ -25,7 +26,16 @@ public final class AudioManagerState {
     }
 
     public static void serverStarting() {
+        refreshYoutube();
+    }
+
+    // A changed client list or cipher service makes a new YouTube source for the videos started after it.
+    public static void refreshYoutube() {
         if (created) AudioManager.get().refreshYoutube();
+    }
+
+    public static void operatorJoined(ServerPlayer player) {
+        if (created) AudioManager.get().youtubeOperatorJoined(player);
     }
 
     public static boolean created() {

@@ -2,6 +2,7 @@ package com.nachtraben.soundstage.core;
 
 import com.sedmelluq.discord.lavaplayer.tools.FriendlyException;
 import com.nachtraben.soundstage.core.hive365.FeaturedStations;
+import com.nachtraben.soundstage.core.lifetime.LifetimeExecutor;
 import com.nachtraben.soundstage.core.video.ScreenedTransport;
 import com.sedmelluq.discord.lavaplayer.format.Pcm16AudioDataFormat;
 import com.sedmelluq.discord.lavaplayer.player.AudioPlayerManager;
@@ -15,6 +16,8 @@ import dev.lavalink.youtube.clients.IosWithThumbnail;
 import dev.lavalink.youtube.clients.Tv;
 import dev.lavalink.youtube.clients.Web;
 import dev.lavalink.youtube.clients.skeleton.Client;
+import dev.lavalink.youtube.http.OauthClient;
+import dev.lavalink.youtube.http.YoutubeOauth2Handler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -23,6 +26,8 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -35,7 +40,8 @@ public final class AudioSourceRegistry {
 
     private AudioSourceRegistry() {}
 
-    // What the YouTube source is made from: a change to any of it makes a new source when a server starts.
+    // What the YouTube source is made from: a change to any of it makes a new source when a server starts, when the
+    // settings file is reloaded or when an operator changes a setting.
     record YoutubeBuild(List<String> clients, YoutubeCipherService cipher) {
         static YoutubeBuild of(AudioSourceSettings settings) {
             return new YoutubeBuild(requestedClients(settings), YoutubeCipherService.of(settings));
@@ -44,14 +50,18 @@ public final class AudioSourceRegistry {
 
     public static final class Result {
         private final AudioPlayerManager playerManager;
-        private final GatedSourceManager<YoutubeAudioSourceManager> youtubeGate;
-        private volatile YoutubeBuild youtubeBuild;
+        private final CurrentSource<YoutubeAudioSourceManager> youtube;
+        // Builds and sign-ins one at a time, so a sign-in asked after a rebuild reaches the source it put in place.
+        private final ScheduledExecutorService youtubeWork = LifetimeExecutor.scheduled("Soundstage-YouTube-Source");
+        private volatile YoutubeBuild youtubeWanted;
+        private YoutubeBuild youtubeBuilt;
 
-        Result(AudioPlayerManager playerManager, GatedSourceManager<YoutubeAudioSourceManager> youtubeGate,
+        Result(AudioPlayerManager playerManager, CurrentSource<YoutubeAudioSourceManager> youtube,
                YoutubeBuild youtubeBuild) {
             this.playerManager = playerManager;
-            this.youtubeGate = youtubeGate;
-            this.youtubeBuild = youtubeBuild;
+            this.youtube = youtube;
+            this.youtubeWanted = youtubeBuild;
+            this.youtubeBuilt = youtubeBuild;
         }
 
         public AudioPlayerManager playerManager() {
@@ -59,17 +69,79 @@ public final class AudioSourceRegistry {
         }
 
         public YoutubeAudioSourceManager youtubeSource() {
-            return youtubeGate.delegate();
+            return youtube.get();
+        }
+
+        private void rebuild(AudioSourceSettings settings, YoutubeSourceFactory factory) {
+            YoutubeBuild wanted = youtubeWanted;
+            if (wanted.equals(youtubeBuilt) || youtube.closed()) return;
+            YoutubeAudioSourceManager made;
+            try {
+                made = buildYoutube(settings, wanted, factory, youtube);
+            } catch (RuntimeException | LinkageError e) {
+                LOGGER.warn("The YouTube source could not be made again; the one in place stays ({})", e.toString());
+                return;
+            }
+            if (!signIns(made, settings)) {
+                made.shutdown();
+                return;
+            }
+            // A change made meanwhile asked for another source, which the task it queued builds.
+            if (!wanted.equals(youtubeWanted)) {
+                made.shutdown();
+                return;
+            }
+            youtube.replace(made);
+            youtubeBuilt = wanted;
+        }
+
+        // False when signing in threw, which is logged; a rebuild then keeps the source in place.
+        private boolean signIns(YoutubeAudioSourceManager source, AudioSourceSettings settings) {
+            try {
+                for (OauthClient account : YoutubeSignIn.ACCOUNTS) {
+                    String token = YoutubeSignIn.token(settings, account);
+                    if (!token.isEmpty()) signIn(source, account, token, settings).attempt();
+                }
+                return true;
+            } catch (RuntimeException | LinkageError e) {
+                LOGGER.warn("The YouTube source could not be signed in ({})", e.toString());
+                return false;
+            }
+        }
+
+        private YoutubeSignIn signIn(YoutubeAudioSourceManager source, OauthClient account, String token,
+                                     AudioSourceSettings settings) {
+            return new YoutubeSignIn(source, account, token, () -> youtube.get() == source && !youtube.closed()
+                    && token.equals(YoutubeSignIn.token(settings, account)), youtubeWork);
         }
     }
 
-    public static void refreshYoutube(Result result, AudioSourceSettings settings, YoutubeSourceFactory factory) {
-        YoutubeBuild wanted = YoutubeBuild.of(settings);
-        if (wanted.equals(result.youtubeBuild)) return;
-        YoutubeAudioSourceManager old = result.youtubeGate.delegate();
-        result.youtubeGate.replace(buildYoutube(settings, wanted, factory));
-        result.youtubeBuild = wanted;
-        old.shutdown();
+    // Built on the YouTube source's own thread, as signing in asks Google and can take seconds: videos started
+    // meanwhile use the source in place. Of changes made in quick succession the last wins.
+    public static CompletableFuture<Void> refreshYoutube(Result result, AudioSourceSettings settings,
+                                                         YoutubeSourceFactory factory) {
+        result.youtubeWanted = YoutubeBuild.of(settings);
+        return CompletableFuture.runAsync(() -> result.rebuild(settings, factory), result.youtubeWork);
+    }
+
+    // Signs the source in place in to an account just signed in on Server settings, on the source's own thread. The
+    // token must already be saved: a later rebuild reads it from the settings.
+    public static CompletableFuture<YoutubeSignIn.Outcome> signIn(Result result, AudioSourceSettings settings,
+                                                                  OauthClient account, String token) {
+        return CompletableFuture.supplyAsync(() -> {
+            YoutubeSignIn signIn = result.signIn(result.youtube.get(), account, token, settings);
+            return signIn.done() ? YoutubeSignIn.Outcome.IN : signIn.attempt();
+        }, result.youtubeWork);
+    }
+
+    // Clears an account from the source in place after any rebuild or sign-in queued before, so none signs it back in.
+    // The token must already be cleared from the settings, which a later rebuild reads.
+    public static CompletableFuture<Void> signOut(Result result, OauthClient account) {
+        return CompletableFuture.runAsync(() -> {
+            YoutubeAudioSourceManager source = result.youtube.get();
+            YoutubeOauth2Handler handler = source == null ? null : YoutubeSignIn.handler(source, account);
+            if (handler != null) handler.setRefreshToken("", true);
+        }, result.youtubeWork);
     }
 
     // Search is allowed at each load, so turning it off applies at once without rebuilding the source.
@@ -107,9 +179,11 @@ public final class AudioSourceRegistry {
                 ? AudioSourceSettings.DEFAULT_YOUTUBE_CLIENTS : List.copyOf(requested);
     }
 
+    // Given the holder of the source in place, which a track takes its source from as it starts.
     @FunctionalInterface
     public interface YoutubeSourceFactory {
-        YoutubeAudioSourceManager create(YoutubeSourceOptions options, Client[] clients);
+        YoutubeAudioSourceManager create(YoutubeSourceOptions options, Client[] clients,
+                                         CurrentSource<YoutubeAudioSourceManager> current);
     }
 
     @FunctionalInterface
@@ -135,10 +209,13 @@ public final class AudioSourceRegistry {
                 )
         );
 
+        // Made here, signed in on its own thread: until Google answers, videos play from the clients that need no
+        // account.
         YoutubeBuild youtubeBuild = YoutubeBuild.of(settings);
-        GatedSourceManager<YoutubeAudioSourceManager> youtube = new GatedSourceManager<>(
-                buildYoutube(settings, youtubeBuild, youtubeFactory), address -> youtubeOpens(settings, address));
-        manager.registerSourceManager(youtube);
+        CurrentSource<YoutubeAudioSourceManager> youtube = new CurrentSource<>();
+        YoutubeAudioSourceManager made = buildYoutube(settings, youtubeBuild, youtubeFactory, youtube);
+        youtube.replace(made);
+        manager.registerSourceManager(new GatedSourceManager<>(youtube, address -> youtubeOpens(settings, address)));
 
         manager.registerSourceManager(gated(publicOnly(SoundCloudSource.create()), settings::enableSoundCloud));
         manager.registerSourceManager(gated(publicOnly(new BandcampHostSource()), settings::enableBandcamp));
@@ -152,13 +229,15 @@ public final class AudioSourceRegistry {
                 httpFactory.create(false, ScreenedTransport.Reach.publicOnly(), settings),
                 address -> webLink(settings, address)));
 
-        return new Result(manager, youtube, youtubeBuild);
+        Result result = new Result(manager, youtube, youtubeBuild);
+        result.youtubeWork.execute(() -> result.signIns(made, settings));
+        return result;
     }
 
+    // Asks nothing of the network; signing in is apart (Result.signIns).
     private static YoutubeAudioSourceManager buildYoutube(AudioSourceSettings settings, YoutubeBuild build,
-                                                          YoutubeSourceFactory factory) {
-        String refreshToken = Objects.requireNonNullElse(settings.oauthRefreshToken(), "");
-
+                                                          YoutubeSourceFactory factory,
+                                                          CurrentSource<YoutubeAudioSourceManager> current) {
         List<Client> clients = resolveClients(build.clients());
 
         boolean listed = false;
@@ -177,11 +256,7 @@ public final class AudioSourceRegistry {
             LOGGER.warn("youtubeCipherAddress is not an http or https address of its own, so this server reads "
                     + "YouTube's player script itself.");
         }
-        YoutubeAudioSourceManager youtube = factory.create(options, clients.toArray(new Client[0]));
-
-        if (!refreshToken.isEmpty()) {
-            youtube.useOauth2(refreshToken, true);
-        }
+        YoutubeAudioSourceManager youtube = factory.create(options, clients.toArray(new Client[0]), current);
 
         String poToken = Objects.requireNonNullElse(settings.poToken(), "");
         String visitorData = Objects.requireNonNullElse(settings.visitorData(), "");

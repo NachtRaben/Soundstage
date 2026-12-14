@@ -21,6 +21,7 @@ import com.nachtraben.soundstage.config.SoundstageConfig;
 import com.nachtraben.soundstage.core.TrackQueue;
 import com.nachtraben.soundstage.core.TrackText;
 import com.nachtraben.soundstage.core.AudioSourceRegistry;
+import com.nachtraben.soundstage.core.YoutubeSignIn;
 import com.nachtraben.soundstage.api.receiver.Action;
 import com.nachtraben.soundstage.api.receiver.ReceiverKey;
 import com.nachtraben.soundstage.api.receiver.StartCause;
@@ -31,6 +32,7 @@ import com.nachtraben.soundstage.core.Link;
 import com.nachtraben.soundstage.core.LoadFailureMessage;
 import com.nachtraben.soundstage.core.LogText;
 import com.nachtraben.soundstage.core.PlayerText;
+import com.nachtraben.soundstage.core.YoutubeUpdateNotice;
 import com.nachtraben.soundstage.hive365.StationsLibrary;
 import com.nachtraben.soundstage.core.PlaylistPolicy;
 import com.nachtraben.soundstage.core.QueueUndo;
@@ -54,12 +56,18 @@ import com.sedmelluq.discord.lavaplayer.track.AudioPlaylist;
 import com.sedmelluq.discord.lavaplayer.track.AudioReference;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import dev.armadeus.armalib.core.thread.DaemonThreads;
+import dev.armadeus.armalib.platform.Operators;
 import dev.armadeus.armalib.platform.Players;
 import dev.lavalink.youtube.YoutubeAudioSourceManager;
+import dev.lavalink.youtube.http.OauthClient;
+import dev.lavalink.youtube.http.YoutubeOauth2Handler;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -71,6 +79,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
@@ -78,6 +87,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -331,8 +341,46 @@ public class AudioManager {
         }
     }
 
+    private volatile YoutubeUpdateNotice youtubeNotice = new YoutubeUpdateNotice();
+
+    // Operators and the log hear once per server start that an update may fix YouTube. A track's failure arrives on
+    // its player's thread, and the player list and chat belong to the server's.
+    public void youtubeFailed(@Nullable MinecraftServer server, String source, @Nullable String raw) {
+        if (server == null || !YoutubeUpdateNotice.looksLikeYoutubeChange(source, raw)) return;
+        YoutubeUpdateNotice notice = youtubeNotice;
+        String text = YoutubeUpdateNotice.text(source, raw);
+        server.execute(() -> {
+            if (notice.takeLog(text)) LOGGER.warn(text);
+            for (ServerPlayer operator : server.getPlayerList().getPlayers()) {
+                if (Operators.isOperator(operator) && notice.takeOperator(operator.getUUID())) {
+                    tellYoutubeUpdate(operator, text);
+                }
+            }
+        });
+    }
+
+    // An operator who joins after a failure nobody was online to see.
+    void youtubeOperatorJoined(ServerPlayer player) {
+        if (!Operators.isOperator(player)) return;
+        String text = youtubeNotice.takeOnJoin(player.getUUID());
+        if (text != null) tellYoutubeUpdate(player, text);
+    }
+
+    private static void tellYoutubeUpdate(ServerPlayer operator, String text) {
+        operator.sendSystemMessage(Component.literal(text).withStyle(linkStyle()));
+    }
+
+    private static Style linkStyle() {
+        //? if >=1.21.11 {
+        /*return Style.EMPTY.withClickEvent(new ClickEvent.OpenUrl(URI.create(YoutubeUpdateNotice.ADDRESS)));
+        *///?} else {
+        return Style.EMPTY.withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, YoutubeUpdateNotice.ADDRESS));
+        //?}
+    }
+
     // A restart resumes where the server stopped.
     void shutdown() {
+        youtubeNotice = new YoutubeUpdateNotice();
         List<Runnable> saves = new ArrayList<>();
         for (TrackScheduler scheduler : trackSchedulers.values()) saves.add(scheduler::stopWithServer);
         Runnable tearDown = () -> ServerStop.each(List.copyOf(activePlayers.keySet()), this::removePlayer,
@@ -978,11 +1026,13 @@ public class AudioManager {
                     report.notLoaded(scheduler, refused != null ? PlayerText.of(refused)
                             : LoadFailureMessage.forPlayer(source, exception.getMessage()));
                     if (refused != null) return;
+                    youtubeFailed(level.getServer(), source, exception.getMessage());
 
                     if (player != null && Players.level(player) == level && Players.isHost(player)
                             && LoadFailureMessage.looksLikeAuthFailure(source, exception.getMessage())
-                            && getYoutubeSource() != null && !getYoutubeSource().getOauth2Handler().hasAccessToken()) {
-                        SoundstageCommand.triggerOAuthFlow(player.createCommandSourceStack());
+                            && YoutubeAccount.wantsSignIn(YoutubeAccount.Account.VR)) {
+                        SoundstageCommand.triggerOAuthFlow(player.createCommandSourceStack(),
+                                YoutubeAccount.Account.VR);
                     }
                 });
             }
@@ -1149,5 +1199,24 @@ public class AudioManager {
 
     void refreshYoutube() {
         AudioSourceRegistry.refreshYoutube(sources, SoundstageConfig.get(), YoutubeVideoSourceManager::new);
+    }
+
+    // On the source's own thread, so a sign-in on Server settings asks nothing of Google on the server thread.
+    public CompletableFuture<YoutubeSignIn.Outcome> signInYoutube(OauthClient account, String token) {
+        return AudioSourceRegistry.signIn(sources, SoundstageConfig.get(), account, token);
+    }
+
+    public void signOutYoutube(OauthClient account) {
+        AudioSourceRegistry.signOut(sources, account).whenComplete((done, failure) -> {
+            if (failure != null) {
+                LOGGER.warn("The YouTube source could not be signed out ({}): {}", account, failure.toString());
+            }
+        });
+    }
+
+    public boolean youtubeSignedIn(OauthClient account) {
+        YoutubeAudioSourceManager source = getYoutubeSource();
+        YoutubeOauth2Handler handler = source == null ? null : YoutubeSignIn.handler(source, account);
+        return handler != null && handler.hasAccessToken();
     }
 }

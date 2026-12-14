@@ -2,6 +2,7 @@ package com.nachtraben.soundstage.audio.media;
 
 import com.nachtraben.soundstage.audio.video.SubtitleSource;
 import com.nachtraben.soundstage.audio.video.VideoSink;
+import com.nachtraben.soundstage.core.CurrentSource;
 import com.nachtraben.soundstage.core.video.CueSink;
 import com.nachtraben.soundstage.core.video.CueTrack;
 import com.nachtraben.soundstage.core.video.Lasting;
@@ -10,6 +11,7 @@ import com.nachtraben.soundstage.core.video.PassWatch;
 import com.nachtraben.soundstage.core.video.Passthrough;
 import com.nachtraben.soundstage.core.video.PictureRoom;
 import com.nachtraben.soundstage.core.video.PictureSize;
+import com.nachtraben.soundstage.core.video.SourceFailure;
 import com.nachtraben.soundstage.core.video.SubtitleChoice;
 import com.nachtraben.soundstage.core.video.VideoCodec;
 import com.nachtraben.soundstage.core.video.VideoColour;
@@ -19,18 +21,23 @@ import com.nachtraben.soundstage.core.video.YoutubeCaptions;
 import com.nachtraben.soundstage.core.video.YoutubeFiles;
 import com.nachtraben.soundstage.core.video.YoutubeStreams;
 import com.nachtraben.soundstage.core.video.backend.Plan;
+import com.sedmelluq.discord.lavaplayer.tools.FriendlyException;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrackInfo;
 import com.sedmelluq.discord.lavaplayer.track.playback.LocalAudioTrackExecutor;
+import dev.lavalink.youtube.YoutubeAudioSourceManager;
 import dev.lavalink.youtube.track.YoutubeAudioTrack;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 
 public final class YoutubeVideoTrack extends YoutubeAudioTrack implements CopyTrack {
@@ -48,11 +55,18 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements CopyTr
     private volatile long maxBits;
     private volatile boolean roomChanged;
     private volatile YoutubeStreams.Streams playing;
+    // The clients whose streams failed this video part-way; each later resolve passes over them.
+    private final Set<String> failedClients = ConcurrentHashMap.newKeySet();
     private final Lasting bitsOver = new Lasting(PassWatch.HOLD_NANOS);
+    // The source in place as this track's run began: a change of clients or cipher service reaches a queued or looping
+    // video at its next run, while a run already going keeps what it has. A track instance runs once.
+    private volatile YoutubeAudioSourceManager source;
+    private volatile FriendlyException endedBy;
 
     YoutubeVideoTrack(AudioTrackInfo trackInfo, YoutubeVideoSourceManager sourceManager) {
         super(trackInfo, sourceManager);
         this.sourceManager = sourceManager;
+        this.source = sourceManager;
         this.runs = new CopyRuns("YouTube video " + trackInfo.identifier, ServerEncoders.PLANNER);
         this.audio = new TrackAudioChoice(trackInfo.identifier);
     }
@@ -86,7 +100,8 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements CopyTr
                          YoutubeAudioTracks.Track dub) throws Exception {
         YoutubeStreams.Streams streams;
         try {
-            streams = streaming.resolveSound(sourceManager, trackInfo.identifier, runs.surroundWanted(), dub);
+            streams = streaming.resolveSound(source, trackInfo.identifier, runs.surroundWanted(), dub,
+                    failedClients);
         } catch (IOException e) {
             if (runs.isStopped()) return;
             LOGGER.warn("YouTube video {} plays its original audio: no client gave its {} audio as a "
@@ -170,26 +185,34 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements CopyTr
         if (step == CopyRuns.Step.SMALLER || step == CopyRuns.Step.LARGER || roomNarrows()) {
             return PictureRetake.SEEK;
         }
-        return runs.ownPathRetake(step, true, () -> new Streamed(sourceManager.streaming().resolve(sourceManager,
-                trackInfo.identifier, runs.formatHeight(), false, null, room(runs.formatHeight())), null, false));
+        return runs.ownPathRetake(step, true, () -> new Streamed(sourceManager.streaming().resolve(source,
+                trackInfo.identifier, runs.formatHeight(), false, null, room(runs.formatHeight()), failedClients), null,
+                false));
     }
 
     @Override
     public void process(LocalAudioTrackExecutor executor) throws Exception {
+        try (CurrentSource.Use<YoutubeAudioSourceManager> use = sourceManager.current().use()) {
+            source = use.source();
+            processFrom(executor);
+        }
+    }
+
+    private void processFrom(LocalAudioTrackExecutor executor) throws Exception {
         YoutubeVideoSourceManager.Streaming streaming = sourceManager.streaming();
         if (trackInfo.isStream) {
             play(executor, streaming, null);
             return;
         }
-        List<YoutubeAudioTracks.Track> known = streaming.audioTracksKept(sourceManager, trackInfo.identifier);
+        List<YoutubeAudioTracks.Track> known = streaming.audioTracksKept(source, trackInfo.identifier);
         if (known == null && audio.wanted()) {
-            known = streaming.audioTracks(sourceManager, trackInfo.identifier);
+            known = streaming.audioTracks(source, trackInfo.identifier);
         }
         if (known != null) {
             play(executor, streaming, offer(known));
             return;
         }
-        try (AutoCloseable watching = streaming.whenAudioTracksSeen(sourceManager, trackInfo.identifier, this::offer)) {
+        try (AutoCloseable watching = streaming.whenAudioTracksSeen(source, trackInfo.identifier, this::offer)) {
             play(executor, streaming, null);
         }
     }
@@ -209,7 +232,7 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements CopyTr
                 playDub(executor, streaming, dub);
                 return;
             }
-            super.process(executor);
+            playOriginalSound(executor);
             return;
         }
         if (runs.pictureGivenUp()) {
@@ -219,13 +242,13 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements CopyTr
         YoutubeStreams.Streams streams;
         try {
             PictureRoom room = room(runs.formatHeight());
-            streams = streaming.resolve(sourceManager, trackInfo.identifier, runs.formatHeight(),
-                    runs.surroundWanted(), dub, room);
+            streams = streaming.resolve(source, trackInfo.identifier, runs.formatHeight(),
+                    runs.surroundWanted(), dub, room, failedClients);
             keep(room);
         } catch (IOException e) {
             if (runs.isStopped()) return;
             LOGGER.warn("YouTube video {} plays with sound only: no client gave its picture and its "
-                    + "sound as separate streams ({}).", trackInfo.identifier, e.getMessage());
+                    + "sound ({}).", trackInfo.identifier, e.getMessage());
             playSoundOnly(executor, streaming, dub);
             return;
         }
@@ -258,7 +281,7 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements CopyTr
             playDub(executor, streaming, dub);
             return;
         }
-        super.process(executor);
+        playOriginalSound(executor);
     }
 
     private void startCaptions(YoutubeVideoSourceManager.Streaming streaming, YoutubeStreams.Streams streams) {
@@ -285,7 +308,7 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements CopyTr
             public void extract(String key, CueSink deliver, BooleanSupplier wanted) {
                 tracks.stream().filter(track -> captionKey(track).equals(key)).findFirst().ifPresent(track -> {
                     if (runs.isStopped() || !wanted.getAsBoolean()) return;
-                    CueTrack cues = streaming.captions(sourceManager, track, trackInfo.identifier);
+                    CueTrack cues = streaming.captions(source, track, trackInfo.identifier);
                     if (!cues.cues().isEmpty() && !runs.isStopped() && wanted.getAsBoolean()) {
                         deliver.accept(cues);
                     }
@@ -310,7 +333,52 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements CopyTr
 
     private void playSoundOnly(LocalAudioTrackExecutor executor) throws Exception {
         runs.abandonPicture();
-        super.process(executor);
+        playOriginalSound(executor);
+    }
+
+    // youtube-source's own path asks every client again, the failed one included, so once a client's streams failed
+    // the sound comes from another client's, or the track fails as every client having refused it.
+    private void playOriginalSound(LocalAudioTrackExecutor executor) throws Exception {
+        if (failedClients.isEmpty()) {
+            playOwnPath(executor);
+            return;
+        }
+        YoutubeStreams.Streams streams;
+        try {
+            streams = sourceManager.streaming().resolveSound(source, trackInfo.identifier, runs.surroundWanted(),
+                    null, failedClients);
+        } catch (IOException e) {
+            if (runs.isStopped()) return;
+            throw everyClientRefused(e);
+        }
+        if (runs.isStopped()) return;
+        LOGGER.info("YouTube video {} plays its sound from {}.", trackInfo.identifier, streams.client());
+        try {
+            runs.play(executor, new Streamed(streams, null, true));
+        } catch (Exception e) {
+            if (runs.isStopped() || !SourceFailure.in(e)) throw e;
+            throw everyClientRefused(e);
+        }
+    }
+
+    // Kept before it is thrown: LavaPlayer can end a track whose sound has run out before it reports why.
+    private FriendlyException everyClientRefused(Exception cause) {
+        FriendlyException failure = new FriendlyException("All clients failed to play this video.",
+                FriendlyException.Severity.SUSPICIOUS, cause);
+        endedBy = failure;
+        return failure;
+    }
+
+    @Override
+    public @Nullable FriendlyException endedBy() {
+        return endedBy;
+    }
+
+    // youtube-source's own path through the source this run took, with the track's data, which may name an account.
+    private void playOwnPath(LocalAudioTrackExecutor executor) throws Exception {
+        YoutubeAudioTrack own = new YoutubeAudioTrack(trackInfo, source);
+        own.setUserData(getUserData());
+        processDelegate(own, executor);
     }
 
     @Override
@@ -350,11 +418,12 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements CopyTr
 
         private YoutubeStreams.Streams resolveStreams(int formatHeight) throws IOException {
             if (soundOnly) {
-                return streaming.resolveSound(sourceManager, trackInfo.identifier, runs.surroundWanted(), dub);
+                return streaming.resolveSound(source, trackInfo.identifier, runs.surroundWanted(), dub,
+                        failedClients);
             }
             PictureRoom room = room(formatHeight);
-            YoutubeStreams.Streams resolved = streaming.resolve(sourceManager, trackInfo.identifier, formatHeight,
-                    runs.surroundWanted(), dub, room);
+            YoutubeStreams.Streams resolved = streaming.resolve(source, trackInfo.identifier, formatHeight,
+                    runs.surroundWanted(), dub, room, failedClients);
             keep(room);
             return resolved;
         }
@@ -379,7 +448,7 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements CopyTr
         }
 
         private CopyRun moduleRelayed(YoutubeStreams.Streams resolved, boolean picture) throws IOException {
-            YoutubeFiles files = YoutubeFiles.open(sourceManager::getInterface, resolved, name);
+            YoutubeFiles files = YoutubeFiles.open(source::getInterface, resolved, name);
             try {
                 return streaming.startModule(files, name, picture).owning(files);
             } catch (RuntimeException e) {
@@ -460,6 +529,25 @@ public final class YoutubeVideoTrack extends YoutubeAudioTrack implements CopyTr
             }
             resolveAgain(why);
             return CopyRuns.Next.AGAIN;
+        }
+
+        // Streams YouTube refuses part-way are that client's: the next client's take over from where the sound got.
+        // A run that failed any other way, or was stopped meanwhile, ends as before.
+        @Override
+        public CopyRuns.Next failed(CopyRuns.RunEnd end, Exception failure) throws Exception {
+            if (runs.isStopped() || !SourceFailure.in(failure)) throw failure;
+            String client = streams.client();
+            failedClients.add(client);
+            boolean spent = resolutions >= MAX_RESOLUTIONS;
+            try {
+                resolveAgain("its streams from " + client + " failed at " + end.soundEndMillis() + " ms ("
+                        + CopyRuns.reasons(failure) + ")");
+            } catch (IOException e) {
+                LOGGER.info("YouTube video {}: its streams from {} failed and {} ({}).", trackInfo.identifier, client,
+                        spent ? "are not resolved again" : "no other client gave them", e.getMessage());
+                throw failure;
+            }
+            return end.producedSound() ? CopyRuns.Next.CONTINUE : CopyRuns.Next.AGAIN;
         }
 
         private void resolveAgain(String why) throws IOException {

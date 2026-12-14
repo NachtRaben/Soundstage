@@ -43,6 +43,7 @@ public final class SoundstageConfigSpec implements SoundstageSettings {
         }
 
         final StringSetting oauthRefreshToken;
+        final StringSetting vrOauthRefreshToken;
         final StringSetting poToken;
         final StringSetting visitorData;
         final BooleanSetting allowYoutubeSearch;
@@ -85,6 +86,9 @@ public final class SoundstageConfigSpec implements SoundstageSettings {
             b.push("general");
             oauthRefreshToken = b.define("oauthRefreshToken", D.oauthRefreshToken(), "YouTube OAuth Refresh Token");
             oauthRefreshToken.secret();
+            vrOauthRefreshToken = b.define("vrOauthRefreshToken", D.vrOauthRefreshToken(),
+                    "YouTube OAuth Refresh Token of the Android VR client, which signs in apart from the Tv client.");
+            vrOauthRefreshToken.secret();
             poToken = b.define("poToken", D.poToken(), "YouTube PO Token");
             poToken.secret();
             visitorData = b.define("visitorData", D.visitorData(), "YouTube Visitor Data");
@@ -101,19 +105,19 @@ public final class SoundstageConfigSpec implements SoundstageSettings {
                     "before this server can read it. Empty, the default, uses none. Only http and https addresses;",
                     "since you choose it, it may be on this machine or your own network. It is sent YouTube's",
                     "player script address, each stream's address and the codes that unlock it, and nothing about",
-                    "players. Applies when the server next starts.");
+                    "players. A change applies to videos started after it.");
             youtubeCipherPassword = b.define("youtubeCipherPassword", D.youtubeCipherPassword(),
                     "The password the cipher service asks for (yt-cipher's API_TOKEN), sent with each request to",
                     "it. Empty for a service with none. Kept on this server only.");
             youtubeCipherPassword.secret();
             b.pop();
             mark(allowYoutubeSearch, "sources", "youtube_search", Setting.Applies.NOW);
-            mark(youtubeClients, "sources", "youtube_clients", Setting.Applies.AFTER_RESTART);
+            mark(youtubeClients, "sources", "youtube_clients", Setting.Applies.NOW);
             youtubeClients.choices(SettingChecks.YOUTUBE_CLIENT_CANDIDATES).ordered()
                     .check(list -> SettingChecks.youtubeClients(list, AudioSourceRegistry::isClientName));
-            mark(youtubeCipherAddress, "sources", "youtube_cipher", Setting.Applies.AFTER_RESTART);
+            mark(youtubeCipherAddress, "sources", "youtube_cipher", Setting.Applies.NOW);
             youtubeCipherAddress.check(SettingChecks::cipherAddress);
-            mark(youtubeCipherPassword, "sources", "youtube_cipher_password", Setting.Applies.AFTER_RESTART);
+            mark(youtubeCipherPassword, "sources", "youtube_cipher_password", Setting.Applies.NOW);
             youtubeCipherPassword.check(SettingChecks::text);
 
             b.push("sources", "Which audio sources players are allowed to load from.");
@@ -262,6 +266,7 @@ public final class SoundstageConfigSpec implements SoundstageSettings {
     }
 
     @Override public String oauthRefreshToken() { return VALUES.oauthRefreshToken.get(); }
+    @Override public String vrOauthRefreshToken() { return VALUES.vrOauthRefreshToken.get(); }
     @Override public String poToken() { return VALUES.poToken.get(); }
     @Override public String visitorData() { return VALUES.visitorData.get(); }
     @Override public boolean allowYoutubeSearch() { return VALUES.allowYoutubeSearch.get(); }
@@ -295,6 +300,12 @@ public final class SoundstageConfigSpec implements SoundstageSettings {
     @Override
     public void setOauthRefreshToken(String token) {
         VALUES.oauthRefreshToken.set(token);
+        save();
+    }
+
+    @Override
+    public void setVrOauthRefreshToken(String token) {
+        VALUES.vrOauthRefreshToken.set(token);
         save();
     }
 

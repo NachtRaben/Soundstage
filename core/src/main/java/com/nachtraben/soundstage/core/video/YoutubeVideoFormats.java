@@ -14,13 +14,25 @@ import static java.util.Map.entry;
 
 public final class YoutubeVideoFormats {
 
-    // `fits` is false when no picture the room can be sent as it is fits each viewer's share of the bandwidth.
-    public record Choice(StreamFormat video, int videoHeight, StreamFormat audio, boolean fits) {}
+    // `fits` is false when no picture the room can be sent as it is fits each viewer's share of the bandwidth. A muxed
+    // choice's picture carries its own sound, so `audio` is the same format.
+    public record Choice(StreamFormat video, int videoHeight, StreamFormat audio, boolean fits) {
+        public boolean muxed() {
+            return video == audio;
+        }
+    }
+
+    // The pictures a choice is made among and the sound beside them. A null sound means each picture carries its own.
+    private record Offer(List<StreamFormat> pictures, StreamFormat sound) {
+        StreamFormat soundOf(StreamFormat picture) {
+            return sound == null ? picture : sound;
+        }
+    }
 
     static final Map<Integer, Integer> HEIGHTS = Map.ofEntries(
             entry(160, 144), entry(133, 240), entry(134, 360), entry(135, 480), entry(212, 480),
             entry(136, 720), entry(298, 720), entry(137, 1080), entry(299, 1080), entry(264, 1440),
-            entry(266, 2160),
+            entry(266, 2160), entry(18, 360), entry(22, 720),
             entry(304, 1440), entry(305, 2160),
             entry(278, 144), entry(242, 240), entry(243, 360), entry(244, 480), entry(245, 480),
             entry(246, 480), entry(247, 720), entry(302, 720), entry(248, 1080), entry(303, 1080),
@@ -51,10 +63,10 @@ public final class YoutubeVideoFormats {
     // first (AV1, VP9, H.264); else the tallest all decode; else the smallest, to convert.
     public static Optional<Choice> choose(List<StreamFormat> formats, int targetHeight, boolean surround,
                                           YoutubeAudioTracks.Track track, PictureRoom room) {
-        Optional<StreamFormat> audio = chooseSound(formats, surround, track);
-        if (audio.isEmpty()) return Optional.empty();
-        List<StreamFormat> passing = formats.stream()
-                .filter(f -> isPicture(f) && room.passable().contains(codecOf(f))).toList();
+        Optional<Offer> offer = offer(formats, surround, track);
+        if (offer.isEmpty()) return Optional.empty();
+        List<StreamFormat> passing = offer.get().pictures().stream()
+                .filter(f -> room.passable().contains(codecOf(f))).toList();
         if (passing.isEmpty()) return choose(formats, targetHeight, surround, track);
         boolean anyUnder = passing.stream().anyMatch(f -> heightOf(f) <= targetHeight);
         List<StreamFormat> under = passing.stream().filter(f -> !anyUnder || heightOf(f) <= targetHeight).toList();
@@ -66,12 +78,12 @@ public final class YoutubeVideoFormats {
             StreamFormat video = (smooth.isEmpty() ? fitting : smooth).stream()
                     .min(Comparator.comparingInt(YoutubeVideoFormats::heightOf).reversed().thenComparing(smallestCodec))
                     .orElseThrow();
-            return Optional.of(new Choice(video, heightOf(video), audio.get(), true));
+            return Optional.of(new Choice(video, heightOf(video), offer.get().soundOf(video), true));
         }
         StreamFormat smallest = under.stream()
                 .min(Comparator.comparingLong(YoutubeVideoFormats::bitrateOrMost).thenComparing(smallestCodec))
                 .orElseThrow();
-        return Optional.of(new Choice(smallest, heightOf(smallest), audio.get(), false));
+        return Optional.of(new Choice(smallest, heightOf(smallest), offer.get().soundOf(smallest), false));
     }
 
     private static boolean playsSmoothly(StreamFormat format, PictureRoom.Smooth smooth) {
@@ -98,11 +110,9 @@ public final class YoutubeVideoFormats {
 
     public static Optional<Choice> choose(List<StreamFormat> formats, int targetHeight, boolean surround,
                                           YoutubeAudioTracks.Track track) {
-        Optional<StreamFormat> audio = chooseSound(formats, surround, track);
-        if (audio.isEmpty()) return Optional.empty();
-
-        List<StreamFormat> pictures = formats.stream().filter(YoutubeVideoFormats::isPicture).toList();
-        if (pictures.isEmpty()) return Optional.empty();
+        Optional<Offer> offer = offer(formats, surround, track);
+        if (offer.isEmpty()) return Optional.empty();
+        List<StreamFormat> pictures = offer.get().pictures();
         boolean anyFits = pictures.stream().anyMatch(f -> heightOf(f) <= targetHeight);
         Comparator<StreamFormat> byHeight = anyFits
                 ? Comparator.comparingInt(YoutubeVideoFormats::heightOf).reversed()
@@ -112,7 +122,18 @@ public final class YoutubeVideoFormats {
                 .min(byHeight.thenComparingInt(f -> codecOf(f).ordinal())
                         .thenComparingLong(YoutubeVideoFormats::bitrateOrMost))
                 .orElseThrow();
-        return Optional.of(new Choice(video, heightOf(video), audio.get(), true));
+        return Optional.of(new Choice(video, heightOf(video), offer.get().soundOf(video), true));
+    }
+
+    // Picture-only formats beside the best sound-only one. Where a video offers no such pair and its original sound
+    // is wanted, its pictures that carry their sound (itag 18) instead.
+    private static Optional<Offer> offer(List<StreamFormat> formats, boolean surround, YoutubeAudioTracks.Track track) {
+        Optional<StreamFormat> sound = chooseSound(formats, surround, track);
+        List<StreamFormat> pictures = formats.stream().filter(YoutubeVideoFormats::isPicture).toList();
+        if (sound.isPresent() && !pictures.isEmpty()) return Optional.of(new Offer(pictures, sound.get()));
+        if (track != null && !track.original()) return Optional.empty();
+        List<StreamFormat> muxed = formats.stream().filter(YoutubeVideoFormats::isMuxed).toList();
+        return muxed.isEmpty() ? Optional.empty() : Optional.of(new Offer(muxed, null));
     }
 
     private static final Set<Integer> SIXTY_FPS = Set.of(298, 299, 302, 303, 304, 305, 308, 315,
@@ -183,6 +204,15 @@ public final class YoutubeVideoFormats {
     private static boolean av1EightBit(String codecs) {
         String[] parts = codecs.split("\\.");
         return parts.length >= 4 && parts[3].equals("08");
+    }
+
+    // H.264 and AAC in one MP4, as itag 18 is; it states no length, which the first ranged answer gives.
+    static boolean isMuxed(StreamFormat format) {
+        if (heightOf(format) == 0 || !mimeOf(format).equals("video/mp4")) return false;
+        String codecs = codecsOf(format);
+        int comma = codecs.indexOf(',');
+        return comma > 0 && codecs.startsWith("avc1.") && codecs.indexOf(',', comma + 1) < 0
+                && codecs.substring(comma + 1).strip().startsWith("mp4a.");
     }
 
     static boolean isSound(StreamFormat format) {

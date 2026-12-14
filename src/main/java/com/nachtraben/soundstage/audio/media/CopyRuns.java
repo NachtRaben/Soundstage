@@ -108,6 +108,12 @@ final class CopyRuns {
         }
 
         Next ended(RunEnd end) throws Exception;
+
+        // A run that failed by itself, as when a stream is refused part-way: the track ends with the failure unless
+        // the source goes on another way.
+        default Next failed(RunEnd end, Exception failure) throws Exception {
+            throw failure;
+        }
     }
 
     enum Next {
@@ -137,6 +143,9 @@ final class CopyRuns {
     }
 
     record RunEnd(long startMillis, boolean producedSound, long soundEndMillis) {}
+
+    // How a run ended, with its own failure if it had one.
+    private record Ran(RunEnd end, Exception failure) {}
 
     static final class Sizing {
         private final PictureSize.Target target;
@@ -923,8 +932,9 @@ final class CopyRuns {
     private void playFrom(long startMillis, LocalAudioTrackExecutor executor, Source source) throws Exception {
         long from = startMillis;
         while (true) {
-            RunEnd end = runOnce(from, executor, source);
-            switch (source.ended(end)) {
+            Ran ran = runOnce(from, executor, source);
+            RunEnd end = ran.end();
+            switch (ran.failure() == null ? source.ended(end) : source.failed(end, ran.failure())) {
                 case END -> {
                     return;
                 }
@@ -936,7 +946,7 @@ final class CopyRuns {
         }
     }
 
-    private RunEnd runOnce(long askedMillis, LocalAudioTrackExecutor executor, Source source)
+    private Ran runOnce(long askedMillis, LocalAudioTrackExecutor executor, Source source)
             throws Exception {
         if (stopped) throw interruption();
         source.prepare();
@@ -989,8 +999,15 @@ final class CopyRuns {
             watchedPicture = picture && !pass ? sizing.chosen() : null;
             runPicture = picture && !pass ? sizing.chosen() : null;
             if (picture && !pass) PictureCopies.started(this);
-            CopyRun.Playing playing = copy.play(timed, executor.getProcessingContext(), startMillis, describes,
-                    () -> madeMillis, tap);
+            CopyRun.Playing playing;
+            try {
+                playing = copy.play(timed, executor.getProcessingContext(), startMillis, describes, () -> madeMillis,
+                        tap);
+            } catch (IOException e) {
+                if (!endedByItself(copy)) throw e;
+                return new Ran(new RunEnd(startMillis, false, startMillis), e);
+            }
+            RuntimeException failure = null;
             try (AutoCloseable closing = playing) {
                 if (video != null) video.begin();
                 playing.provide();
@@ -1000,16 +1017,15 @@ final class CopyRuns {
                 watchedPicture = null;
                 if (!endedByItself(copy)) throw interruption(e);
                 ServerActivity.SERVER.runFailed();
-                if (video != null) video.end();
-                throw e;
+                failure = e;
             }
             watchedPicture = null;
-            if (!endedByItself(copy)) throw interruption(null);
+            if (failure == null && !endedByItself(copy)) throw interruption(null);
 
             if (video != null) video.end();
             boolean sound = stamper != null && stamper.heardAudio();
             long soundEnd = sound ? startMillis + stamper.audioMillis() : startMillis;
-            return new RunEnd(startMillis, sound, soundEnd);
+            return new Ran(new RunEnd(startMillis, sound, soundEnd), failure);
         } finally {
             milliCores = 0;
             if (!stopped) publishPanel();
@@ -1212,7 +1228,10 @@ final class CopyRuns {
         StringBuilder text = new StringBuilder();
         for (Throwable at = first; at != null && text.length() < 600; at = at.getCause()) {
             String message = at.getMessage() == null ? at.getClass().getSimpleName() : at.getMessage();
-            if (at.getCause() != null && message.equals(at.getCause().toString())) continue;
+            Throwable cause = at.getCause();
+            boolean repeated = cause != null && cause != at
+                    && (message.equals(cause.toString()) || message.equals(cause.getMessage()));
+            if (repeated) continue;
             if (!text.isEmpty()) text.append(" <- ");
             text.append(message);
             if (at.getCause() == at) break;

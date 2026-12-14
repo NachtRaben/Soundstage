@@ -1000,6 +1000,8 @@ public class TrackScheduler extends AudioEventAdapter {
         if (!isActiveSession()) {
             return;
         }
+        FriendlyException endedBy = track instanceof VideoCapableTrack video ? video.endedBy() : null;
+        if (endedBy != null && !currentTrackFailed) trackFailed(track, endedBy);
         LOGGER.info("Receiver at {} track ended: reason={} mayStartNext={} loop={} failed={} queue={} position={} "
                         + "paused={}", pos, endReason, endReason.mayStartNext, loopMode, currentTrackFailed,
                 queue.size(), track == null ? -1 : track.getPosition(), player.isPaused());
@@ -1174,16 +1176,30 @@ public class TrackScheduler extends AudioEventAdapter {
         if (!isActiveSession()) {
             return;
         }
-        String detail = exception.getMessage() == null ? "unknown error" : exception.getMessage();
-        if (track != player.getPlayingTrack()) {
-            lastFailureSource = sourceOf(track);
-            lastFailureDetail = "Playback failed: " + detail;
+        boolean playing = track == player.getPlayingTrack();
+        if (playing && !(track instanceof LiveInputTrack)) {
+            trackFailed(track, exception);
             return;
         }
-        if (track instanceof LiveInputTrack) return;
+        // Counted as it ended when the track told its failure then: LavaPlayer can end a track before saying why.
+        if (!playing && track instanceof VideoCapableTrack video && video.endedBy() == exception) return;
+        String detail = detail(exception);
+        if (level != null) AudioManager.get().youtubeFailed(level.getServer(), sourceOf(track), detail);
+        if (playing) return;
+        lastFailureSource = sourceOf(track);
+        lastFailureDetail = "Playback failed: " + detail;
+    }
+
+    private void trackFailed(AudioTrack track, FriendlyException exception) {
+        String detail = detail(exception);
+        if (level != null) AudioManager.get().youtubeFailed(level.getServer(), sourceOf(track), detail);
         currentTrackFailed = true;
         noteFailure(sourceOf(track), "Playback failed: " + detail);
         syncMetadata();
+    }
+
+    private static String detail(FriendlyException exception) {
+        return exception.getMessage() == null ? "unknown error" : exception.getMessage();
     }
 
     @Override

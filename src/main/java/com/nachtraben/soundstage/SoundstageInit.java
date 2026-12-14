@@ -27,6 +27,7 @@ import com.nachtraben.soundstage.audio.video.ScreenDisplays;
 import com.nachtraben.soundstage.block.speaker.SpeakerPlacementCheck;
 import com.nachtraben.soundstage.command.SoundstageCommand;
 import com.nachtraben.soundstage.config.SoundstageConfig;
+import com.nachtraben.soundstage.core.YoutubeLibrary;
 import com.nachtraben.soundstage.core.video.UploadCap;
 import com.nachtraben.soundstage.core.video.backend.ServerActivity;
 import com.nachtraben.soundstage.hive365.Hive365;
@@ -81,6 +82,7 @@ public class SoundstageInit {
                         Platform.gameDirectory()))
                 .on(STARTING, "audio manager", server -> AudioManagerState.serverStarting())
                 .on(STARTING, "sound support", server -> SoundSupport.serverStarting())
+                .on(STARTING, "YouTube support", server -> YoutubeLibrary.log())
                 .on(STARTING, "server activity", server -> ServerActivity.SERVER.reset())
                 .on(STARTING, "upload cap", server -> UploadCap.SERVER.reset())
                 .on(STARTING, "live audio", server -> LiveAudioHost.serverStarting(server))
@@ -109,6 +111,7 @@ public class SoundstageInit {
                 .on(STOPPED, "sound model", server -> ServerTuning.serverStopped());
         Lifetimes.PLAYER
                 .on(JOINED, "sound model", player -> ServerTuning.joined(player))
+                .on(JOINED, "YouTube update notice", player -> AudioManagerState.operatorJoined(player))
                 .on(LEFT, "station lists", player -> HiveListsFeed.forget(player.getUUID()))
                 .on(LEFT, "station requests", player -> ServerRequests.forget(player.getUUID()))
                 .on(LEFT, "carried speakers", player -> PortableAudioManager.forgetPlayer(player))

@@ -125,8 +125,10 @@ public final class ModuleFeed implements AutoCloseable {
             return new ModuleFeed(List.of(source), demuxer, demuxer, picture ? demuxer.video : null, audio,
                     clock.get(), clock, stopped, declaredNanos(source, demuxer, audio));
         } catch (IOException | RuntimeException e) {
+            SourceFailure kept = kept(List.of(source), e);
             if (demuxer != null) demuxer.close();
             source.close();
+            if (kept != null) throw kept;
             throw e;
         }
     }
@@ -165,10 +167,12 @@ public final class ModuleFeed implements AutoCloseable {
             return new ModuleFeed(owned, pictures, sounds, pictures == null ? null : pictures.video, sounds.audio,
                     clock.get(), clock, stopped, declaredNanos(sound, sounds, sounds.audio));
         } catch (IOException | RuntimeException e) {
+            SourceFailure kept = kept(picture == null ? List.of(sound) : List.of(picture, sound), e);
             if (pictures != null) pictures.close();
             if (sounds != null) sounds.close();
             if (picture != null) picture.close();
             sound.close();
+            if (kept != null) throw kept;
             throw e;
         }
     }
@@ -332,9 +336,14 @@ public final class ModuleFeed implements AutoCloseable {
     private static final long WAITING = Long.MIN_VALUE;
 
     // The time that orders the track's next sample, Long.MAX_VALUE once it has ended, WAITING while it may still come.
-    private long next(MediaTrack track, int i, boolean decodeOrder) {
+    // A reader stops indexing where its file failed to read, so a table that ran out asks why before it ends.
+    private long next(MediaTrack track, int i, boolean decodeOrder) throws IOException {
         if (i == Integer.MAX_VALUE || i < 0) return Long.MAX_VALUE;
-        if (i >= track.count) return of(track).complete() ? Long.MAX_VALUE : WAITING;
+        if (i >= track.count) {
+            if (!of(track).complete()) return WAITING;
+            checkSources();
+            return Long.MAX_VALUE;
+        }
         return decodeOrder ? dtsNanos(track, i) : soundNanos(i);
     }
 
@@ -390,11 +399,21 @@ public final class ModuleFeed implements AutoCloseable {
     // Throws when the file or the stream failed to read.
     private void checkSources() throws IOException {
         String failed = readerFailure.get();
-        if (failed != null) throw new IOException(failed);
+        if (failed != null) throw new SourceFailure(failed);
+        SourceFailure kept = kept(sources, null);
+        if (kept != null) throw kept;
+    }
+
+    // A source that failed to read is why its reader gave up, so its own failure is the one told.
+    private static SourceFailure kept(List<ByteSource> sources, Exception seen) {
         for (ByteSource source : sources) {
             IOException failure = source instanceof FailingSource failing ? failing.failure() : null;
-            if (failure != null) throw failure;
+            if (failure == null) continue;
+            SourceFailure kept = new SourceFailure(failure);
+            if (seen != null) kept.addSuppressed(seen);
+            return kept;
         }
+        return null;
     }
 
     // Taken as the sound is, so the reader lets its bytes go: an MPEG-TS reader holds every picture never taken, and at

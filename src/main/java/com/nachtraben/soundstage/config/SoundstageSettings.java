@@ -11,6 +11,8 @@ public interface SoundstageSettings extends AudioSourceSettings {
 
     default void setOauthRefreshToken(String token) {}
 
+    default void setVrOauthRefreshToken(String token) {}
+
     default List<String> urlAllowPatterns() { return List.of(); }
 
     default List<String> urlDenyPatterns() { return List.of(); }

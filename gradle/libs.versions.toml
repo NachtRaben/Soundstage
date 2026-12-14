@@ -1,7 +1,8 @@
 [versions]
 lombok = "1.18.48"
 
-slf4j = "2.0.9"
+# The oldest game's own SLF4J: :core is compiled once for every node, so it calls nothing an older game lacks.
+slf4j = "2.0.1"
 
 commons-io = "2.15.1"
 

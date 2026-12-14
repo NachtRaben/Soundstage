@@ -109,7 +109,7 @@ The defaults are meant for servers with players you don't know. Players can't po
 
 Films play on screens with nothing installed on the server. Old file types such as AVI, FLV, WMV and MPG, and films with Dolby or DTS sound, need FFmpeg's libraries on the server: an operator may need to allow the codec pack's download, on the Video and audio decoders page under Server settings in the receiver's Settings, or name a folder of FFmpeg's libraries in the server's config file.
 
-If YouTube starts blocking your server, an operator can run `/soundstage oauth` and sign in with a spare Google account.
+If YouTube starts blocking your server, an operator can run `/soundstage oauth vr` and sign in with a spare Google account.
 
 ## More detail
 

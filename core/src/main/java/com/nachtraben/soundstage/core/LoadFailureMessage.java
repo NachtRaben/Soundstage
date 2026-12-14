@@ -59,10 +59,18 @@ public final class LoadFailureMessage {
             Map.entry("This server can't play that video's sound.",
                     "chat.soundstage.load_failed.video_sound_unplayable"));
 
+    // A private video's "Sign in if you've been granted access" is the video's own, not YouTube asking the server.
     public static boolean looksLikeAuthFailure(String source, String raw) {
         if (!SIGN_IN_SOURCE.equals(source) || raw == null || raw.isBlank()) return false;
         String lower = raw.toLowerCase(Locale.ROOT);
-        return lower.contains("sign in") || lower.contains("not a bot") || lower.contains("login required");
+        if (unavailable(lower)) return false;
+        return lower.contains("sign in") || lower.contains("not a bot") || lower.contains("login required")
+                || lower.contains("requires login");
+    }
+
+    private static boolean unavailable(String lower) {
+        return lower.contains("unavailable") || lower.contains("not available") || lower.contains("private")
+                || lower.contains("removed");
     }
 
     public static PlayerText forPlayer(String source, String raw) {
@@ -80,14 +88,14 @@ public final class LoadFailureMessage {
         if (lower.contains("copyright") || lower.contains("blocked in")) {
             return PlayerText.of(BLOCKED);
         }
+        if (unavailable(lower)) {
+            return PlayerText.of(UNAVAILABLE);
+        }
         if (looksLikeAuthFailure(source, raw)) {
             return PlayerText.of(SIGN_IN);
         }
-        if (lower.contains("unavailable") || lower.contains("not available")
-                || lower.contains("private") || lower.contains("removed")) {
-            return PlayerText.of(UNAVAILABLE);
-        }
-        if (lower.contains("no supported formats") || lower.contains("all clients failed")) {
+        if (lower.contains("no supported formats") || lower.contains("all clients failed")
+                || lower.contains("sig function")) {
             return PlayerText.of(SOURCE_FAILING);
         }
 

@@ -42,9 +42,14 @@ public class SoundstageCommand {
             .then(Commands.literal("oauth")
                 .requires(Operators.requirement())
                 .executes(ctx -> {
-                    triggerOAuthFlow(ctx.getSource());
+                    triggerOAuthFlow(ctx.getSource(), YoutubeAccount.Account.TV);
                     return 1;
                 })
+                .then(Commands.literal("vr")
+                    .executes(ctx -> {
+                        triggerOAuthFlow(ctx.getSource(), YoutubeAccount.Account.VR);
+                        return 1;
+                    }))
             )
             .then(Commands.literal("status")
                 .requires(Operators.requirement())
@@ -162,17 +167,18 @@ public class SoundstageCommand {
     private static final UUID CONSOLE = new UUID(0L, 0L);
 
     // The same sign-in as Server settings, so one runs at a time whichever way it was started.
-    public static void triggerOAuthFlow(CommandSourceStack source) {
+    public static void triggerOAuthFlow(CommandSourceStack source, YoutubeAccount.Account account) {
         ServerPlayer player = source.getPlayer();
         Consumer<Component> send = source::sendSystemMessage;
-        String refused = YoutubeAccount.startSignIn(player != null ? player.getUUID() : CONSOLE, source.getServer(),
+        String refused = YoutubeAccount.startSignIn(account, player != null ? player.getUUID() : CONSOLE,
+                source.getServer(),
                 new YoutubeAccount.SignInListener() {
                     @Override
                     public void shown(YoutubeAccount.SignIn signIn) {
                         if (player == null || !Network.sendToPlayer(player,
                                 new OAuthRequestS2CPacket(signIn.address(), signIn.code()))) {
                             send.accept(Component.translatable("chat.soundstage.oauth.go_to", signIn.address(),
-                                    signIn.code()));
+                                    signIn.code(), account.label()));
                         }
                     }
 
@@ -181,7 +187,8 @@ public class SoundstageCommand {
                         if (outcome != null) send.accept(Component.translatable(chatKey(outcome)));
                     }
                 });
-        send.accept(Component.translatable(refused == null ? "chat.soundstage.oauth.starting" : chatKey(refused)));
+        send.accept(Component.translatable(refused == null ? "chat.soundstage.oauth.starting" : chatKey(refused),
+                account.label()));
     }
 
     private static String chatKey(String outcome) {

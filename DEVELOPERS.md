@@ -132,15 +132,22 @@ asks each add-on to read its settings again.
   server's directory, by name only: no paths, subfolders or hidden files. Put only files there you are happy to share.
   The log warns once at start if the folder is missing (it is created), is a file, can't be listed or has unreadable
   files, and the Library says "The server can't read its media folder" meanwhile.
-- YouTube sign-in: `/soundstage oauth` (operators) links the server to a Google account when YouTube starts asking
-  servers to sign in, in game or from the console. Use a spare account. The token is saved in `config/soundstage.aon`,
+- YouTube sign-in: `/soundstage oauth vr` (operators) links the server to a Google account when YouTube starts asking
+  servers to sign in, in game or from the console; `/soundstage oauth` signs in the TV client instead, which needs a
+  cipher service. Use a spare account. The token is saved in `config/soundstage.aon`,
   so keep that file private. In singleplayer and for a LAN host the sign-in screen opens by itself when a video needs it.
+  If Google can't be reached when the server starts, the server keeps trying, every 30 seconds at first and every
+  10 minutes at most; a sign-in Google turns down (a revoked or expired one) needs signing in again.
+- YouTube sign-in for Android VR: `/soundstage oauth vr`, or **Sign in** on the row of that name in Server settings,
+  signs in the `AndroidVrWithThumbnail` client with its own token (`vrOauthRefreshToken`). That client needs no cipher
+  service, and signed in it offers pictures and sound for videos that otherwise ask a server to sign in. It is used
+  only while `AndroidVrWithThumbnail` is in `youtubeClients`, as it is by default.
 - YouTube cipher service: `youtubeCipherAddress` (empty, off) names a service you run that reads YouTube's player script
   in the server's place, such as [yt-cipher](https://github.com/kikkia/yt-cipher) at `http://localhost:8001`. Set one when
   the videos that need it matter to you. `youtubeCipherPassword` is its password (yt-cipher's `API_TOKEN`); use `https://`
   for a service on another machine and give the service's own address, as a redirect would carry the password along.
   The service is sent YouTube's player script address, the stream address and the values to unlock, never anything about
-  players. Both apply at the next start.
+  players. A change applies to videos started after it.
 
 ### Settings reference
 
@@ -148,8 +155,10 @@ All of these are on the Server settings page, grouped as the file is, except the
 
 - **General:** `allowYoutubeSearch`; `youtubeClients` (which YouTube clients to try, in order, by youtube-source's
   names such as `Tv` or `IosWithThumbnail`; an unknown name is skipped with a warning, and a different order is the usual
-  fix when YouTube breaks one); `youtubeCipherAddress` and `youtubeCipherPassword` (above). `oauthRefreshToken`, `poToken`
-  and `visitorData` hold the YouTube sign-in and are not shown.
+  fix when YouTube breaks one); `youtubeCipherAddress` and `youtubeCipherPassword` (above). A change to these three
+  applies, on the page or after `/soundstage reload`, to every video that starts or loops after it, queued ones
+  included; a video already playing carries on as it was.
+  `oauthRefreshToken`, `vrOauthRefreshToken`, `poToken` and `visitorData` hold the YouTube sign-ins and are not shown.
 - **Sources:** `enableYoutube`, `enableSoundCloud`, `enableBandcamp`, `enableVimeo`, `enableTwitch`, `enableHttp` and
   `enableMediaFolder`: which sources players may load from (all on but `enableHttp`). A change applies at once.
 - **Sound:** `resamplingQuality` (*Sound conversion quality*: `low`, `medium` or `high`, the default; music and radio at
@@ -211,7 +220,7 @@ The lock is asked first, then the node, then any add-on that refuses actions. Wh
 owns it. A speaker or screen not linked to a receiver follows the game's build rules (spawn protection, adventure mode,
 claim mods).
 
-Soundstage's own commands need permission level 2 (an ordinary operator) or the console: `/soundstage oauth`,
+Soundstage's own commands need permission level 2 (an ordinary operator) or the console: `/soundstage oauth vr`, `/soundstage oauth`,
 `/soundstage reload`, `/soundstage tuning`, `/soundstage status` (each receiver showing video, whether its picture is
 passed on or copied and why, and who is watching with what their game decodes), and whatever add-ons add; an add-on
 command has an operator level and the console may run every one.
@@ -224,8 +233,9 @@ was opened with a remote. Server settings lists the settings above (not the thre
 box at the top of every Settings topic finds them too. The server checks every change against the setting's type and
 range (a URL pattern must be a valid expression of at most 300 characters, a list holds at most 64 entries), saves it to
 `config/soundstage.aon` at once and logs it with the operator's name; a refused value turns its row red with the reason.
-Rows for `youtubeClients` and the cipher service say they apply after a restart. The YouTube row also carries the
-server's sign-in (**Sign in**, **Sign out**, and a check of it at most once a minute when the list is open). Requests
+The YouTube row carries the server's sign-in (**Sign in**, **Sign out**, and a check of it at most once a minute when
+the list is open), and the row "YouTube sign-in for Android VR" the same for that client's own sign-in. A row shows
+signed in only once the server is using the sign-in. Requests
 are accepted only from operators within reach of a loaded receiver, four changes a second at most. Secrets never leave
 the server or appear in the log.
 
@@ -278,7 +288,7 @@ the server or appear in the log.
   and about every five minutes after a change; delete it to forget them all).
 - **Player's game:** `config/soundstage-client.aon`, `armalib-ui/fonts/` (screen fonts, fetched the first time) and
   `armalib-media/` (an optional decoder pack the player downloaded).
-- A YouTube sign-in's token is stored in `config/soundstage.aon`.
+- The YouTube sign-ins' tokens are stored in `config/soundstage.aon`.
 
 ### Player settings
 
@@ -557,7 +567,7 @@ What other mods, data packs and resource packs can rely on, besides the add-on A
 - **Cisco** (`ciscobinary.openh264.org`), through ArmaLib, only when a player agrees to the OpenH264 download.
 - **The server** connects to the services you leave enabled (YouTube, SoundCloud, Bandcamp, Vimeo,
   Twitch), to web links when `enableHttp` is on, and to Google's sign-in while an operator signs it in (with
-  `/soundstage oauth` or **Sign in** on Server settings; in singleplayer or a LAN world, also by itself when the host
+  `/soundstage oauth vr`, `/soundstage oauth` or **Sign in** on Server settings; in singleplayer or a LAN world, also by itself when the host
   plays a YouTube video that needs it), while a signed-in server checks its sign-in, to revoke the sign-in when an
   operator signs out, and to the YouTube cipher service when `youtubeCipherAddress` names one (see "For server owners"). It reaches addresses on your own network only as described under "Direct links and your network" in "Please read".
 - **Featured stations.** While any receiver plays a featured station (Hive365), the server keeps one song-info
@@ -674,9 +684,20 @@ server is converting holds about 50 MB there at up to 1080 lines, about 200 MB i
 a server converting several films at once needs room for each of them. On a hosting panel, ask your host to raise it.
 
 **YouTube says to sign in to confirm you're not a bot.** YouTube is blocking the server's address.
-An operator can run `/soundstage oauth`, in game or from the server console, and sign in at the
-address it shows with a spare Google account. In singleplayer, and for the host of a LAN world, the
-sign-in screen opens by itself.
+An operator can run `/soundstage oauth vr`, and `/soundstage oauth` as well, in game or from the server console, and
+sign in at the address each shows with a spare Google account. The first signs in the Android VR client, which needs no
+cipher service; the second the TV client, which does when YouTube changes its player script. In singleplayer, and for
+the host of a LAN world, the sign-in screen opens by itself.
+
+**YouTube stops playing after it changes something.** YouTube changes often, and Soundstage can stop playing it until
+an update. When every YouTube client is refused, the player script can't be read, or YouTube asks the server to sign
+in, operators get one chat line with a link, once per server start, and the log gets one line. When YouTube asked the
+server to sign in, the line says so first: sign the server in with `/soundstage oauth vr`, and check for the update
+only if YouTube still refuses. Check https://armadeus.net/soundstage/ for the Soundstage
+YouTube Update, a server-only mod that carries a newer YouTube library between releases. Private, removed,
+age-limited and region-blocked videos don't show it. Which YouTube library runs is named in the log as the server
+starts, on the line beginning "YouTube support", and on the row of that name in Server settings: Soundstage's own
+copy, or a newer one from another mod such as the YouTube Update.
 
 **Known limitations.**
 

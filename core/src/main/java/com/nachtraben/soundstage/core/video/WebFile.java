@@ -27,7 +27,11 @@ public final class WebFile implements Closeable {
     // A reader of its own, opened with the file's first piece and its length.
     public WebFileSource source() throws IOException {
         if (closed) throw new IOException("the file was closed");
-        return new WebFileSource(this);
+        try {
+            return new WebFileSource(this);
+        } catch (IOException e) {
+            throw new SourceFailure(e);
+        }
     }
 
     // True once a request's address was refused by its source's rules, which the track tells its player.

@@ -777,6 +777,7 @@ tasks.named("check") { dependsOn(checkSoftDependencyIsolation) }
 val checkSoundstageNotices = tasks.register("checkSoundstageNotices") {
     group = "verification"
     description = "Fails if a jar nested in the release jar, at any depth, has no entry in THIRD-PARTY-NOTICES.md, " +
+        "if a library a wrap bundles is not named there at the version it bundles, " +
         "or if the nested page engine is not the one this build compiles against."
     val releaseJar = armalib.releaseJar
     val notices = rootProject.file("THIRD-PARTY-NOTICES.md")
@@ -794,14 +795,16 @@ val checkSoundstageNotices = tasks.register("checkSoundstageNotices") {
         }
         fun isNested(name: String) =
             (name.startsWith("META-INF/jarjar/") || name.startsWith("META-INF/jars/")) && name.endsWith(".jar")
+        val index = "META-INF/armalib/licenses/INDEX.txt"
         fun wanted(name: String) =
-            isNested(name) || name == "META-INF/jarjar/metadata.json" || name == "fabric.mod.json"
+            isNested(name) || name == "META-INF/jarjar/metadata.json" || name == "fabric.mod.json" || name == index
         fun contents(bytes: ByteArray): Map<String, ByteArray> = ZipInputStream(bytes.inputStream()).use { input ->
             generateSequence { input.nextEntry }.filter { wanted(it.name) }.associate { it.name to input.readBytes() }.toMap()
         }
         class Nested(val id: String, val version: String, val depth: Int)
         val found = mutableListOf<Nested>()
         val miscounted = mutableListOf<String>()
+        val bundled = mutableListOf<Pair<String, String>>()
         // NeoForge and Forge name nested jars in jarjar metadata; Fabric by file, with the version in the jar.
         fun walk(files: Map<String, ByteArray>, where: String, depth: Int) {
             val listed: List<Triple<String, String, String>> = files["META-INF/jarjar/metadata.json"]?.let { metadata ->
@@ -823,6 +826,9 @@ val checkSoundstageNotices = tasks.register("checkSoundstageNotices") {
                     Triple(":" + file.substringAfterLast('/').removeSuffix(".jar").removeSuffix("-$version"), version, file)
                 }
             } ?: emptyList()
+            // A wrap lists the libraries it bundles, one "group:artifact:version" first on each line.
+            files[index]?.toString(Charsets.UTF_8)?.lines()?.map { it.substringBefore('\t').trim() }
+                ?.filter { it.count { c -> c == ':' } >= 2 }?.forEach { bundled += it to where }
             val jars = files.keys.filter(::isNested)
             if (jars.size != listed.size) miscounted += "$where nests ${jars.size} jars but its metadata names ${listed.size}"
             for ((id, version, path) in listed) {
@@ -844,6 +850,13 @@ val checkSoundstageNotices = tasks.register("checkSoundstageNotices") {
             val problems = miscounted.toMutableList()
             ids.filterNot { text.contains(it) || text.contains(it.replace(node, "<node>")) }.forEach {
                 problems += "nests $it, which THIRD-PARTY-NOTICES.md does not name"
+            }
+            for ((coordinate, where) in bundled.distinct()) {
+                // Whole names only: a stale 2.2.41 must not pass for a bundled 2.2.4.
+                val named = Regex("(?<![\\w.+-])" + Regex.escape(coordinate.substringAfter(':')) + "(?![\\w.+-])")
+                if (!named.containsMatchIn(text)) {
+                    problems += "$where bundles $coordinate, which THIRD-PARTY-NOTICES.md does not name at that version"
+                }
             }
             if ("META-INF/soundstage/THIRD-PARTY-NOTICES.md" !in entries) {
                 problems += "does not carry META-INF/soundstage/THIRD-PARTY-NOTICES.md"
@@ -872,8 +885,16 @@ val checkSoundstageNotices = tasks.register("checkSoundstageNotices") {
             throw GradleException("planted fault not caught: with $deep removed from the notices the check reported " +
                 "nothing about it")
         }
-        println("checkSoundstageNotices: ${jar.name} OK, ${ids.size} nested jars named, engine $engine")
-        println("checkSoundstageNotices: planted fault ($deep removed from the notices) caught as it must be")
+        val stale = bundled.firstOrNull()?.first?.substringAfter(':')
+            ?: throw GradleException("${jar.name} nests no wrap listing what it bundles, so library versions are unchecked")
+        // A longer version holds the bundled one as a prefix, so only a whole-name match catches it.
+        val older = stale + "1"
+        if (problems(text.replace(stale, older)).none { it.contains(stale.substringBeforeLast(':')) }) {
+            throw GradleException("planted fault not caught: with $stale named as $older the check reported nothing")
+        }
+        println("checkSoundstageNotices: ${jar.name} OK, ${ids.size} nested jars named, " +
+            "${bundled.distinct().size} bundled libraries at their versions, engine $engine")
+        println("checkSoundstageNotices: planted faults ($deep removed, $stale named as $older) caught as they must be")
     }
 }
 tasks.named("check") { dependsOn(checkSoundstageNotices) }

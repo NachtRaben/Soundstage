@@ -33,6 +33,14 @@ repositories {
 }
 
 val armalibVersion = providers.gradleProperty("armalib_version").get()
+
+// The ArmaLib version nested beside Soundstage, which the running YouTube part is compared with.
+tasks.named<ProcessResources>("processResources") {
+    val version = armalibVersion
+    inputs.property("armalibVersion", version)
+    filesMatching("soundstage/armalib.properties") { expand("armalib_version" to version) }
+}
+
 val armaweaveVersion = providers.gradleProperty("armaweave.version").get()
 extra["armaweaveVersion"] = armaweaveVersion
 // The engine's snapshot repository keeps only its newest build, so a pinned build may come from a folder copy.

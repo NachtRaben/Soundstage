@@ -2,6 +2,7 @@ package com.nachtraben.soundstage.audio.video;
 
 import com.nachtraben.soundstage.core.video.AudioChoice;
 import com.nachtraben.soundstage.core.video.PictureSize;
+import com.sedmelluq.discord.lavaplayer.tools.FriendlyException;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -10,6 +11,11 @@ public interface VideoCapableTrack {
     void setVideoSink(@Nullable VideoSink sink);
 
     default void setPictureTarget(PictureSize.Target target) {}
+
+    // The failure that ends the track, once known; LavaPlayer may end it before telling its listeners why.
+    default @Nullable FriendlyException endedBy() {
+        return null;
+    }
 
     default boolean surroundPending() {
         return false;

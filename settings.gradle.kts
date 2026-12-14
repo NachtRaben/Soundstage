@@ -24,13 +24,14 @@ pluginManagement {
         id("armalib.rig") version armalibVersion
         id("armalib.stonecutter") version armalibVersion
         id("armalib.nodes") version armalibVersion
+        id("armalib.dependencies") version armalibVersion
         id("me.modmuss50.mod-publish-plugin") version "2.2.1"
     }
 }
 
 plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
-    id("dev.kikugie.stonecutter") version "0.10"
+    id("dev.kikugie.stonecutter") version "0.10.1"
     id("dev.kikugie.loom-back-compat") version "0.4.3"
     // The nodes come from ArmaLib's node table, so a new node is one entry there.
     id("armalib.nodes")

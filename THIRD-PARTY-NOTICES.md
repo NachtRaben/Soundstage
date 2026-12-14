@@ -60,17 +60,17 @@ because the native connector's exported symbols are compiled from them.
 | Apache HttpCore | `org.apache.httpcomponents:httpcore:4.4.16` | Apache-2.0 | https://hc.apache.org/ |
 | Apache Commons Logging | `commons-logging:commons-logging:1.2` | Apache-2.0 | https://commons.apache.org/proper/commons-logging/ |
 | Apache Commons Codec | `commons-codec:commons-codec:1.11` | Apache-2.0 | https://commons.apache.org/proper/commons-codec/ |
-| Jackson (databind, core, annotations) | `com.fasterxml.jackson.core:*:2.15.2` | Apache-2.0 | https://github.com/FasterXML/jackson |
-| Rhino and Rhino engine | `org.mozilla:rhino:1.9.2`, `rhino-engine:1.9.2` | MPL-2.0; the V8 portions keep their BSD notice and the number formatting its MIT notice | https://github.com/mozilla/rhino |
-| jsoup | `org.jsoup:jsoup:1.16.1` | MIT — Copyright (c) 2009–2023 Jonathan Hedley | https://jsoup.org/ |
-| JSON-java | `org.json:json:20240303` | Public domain | https://github.com/stleary/JSON-java |
+| Jackson (databind, core, annotations) | `com.fasterxml.jackson.core:jackson-databind:2.23.1`, `jackson-core:2.23.1`, `jackson-annotations:2.23` | Apache-2.0 | https://github.com/FasterXML/jackson |
+| Rhino and Rhino engine | `org.mozilla:rhino:1.9.3`, `rhino-engine:1.9.3` | MPL-2.0; the V8 portions keep their BSD notice and the number formatting its MIT notice | https://github.com/mozilla/rhino |
+| jsoup | `org.jsoup:jsoup:1.24.1` | MIT — Copyright (c) 2009–2026 Jonathan Hedley | https://jsoup.org/ |
+| JSON-java | `org.json:json:20261213` | Public domain | https://github.com/stleary/JSON-java |
 | iharder Base64 | `net.iharder:base64:2.3.9` | Public domain — Robert Harder | https://github.com/omalley/base64 |
 
 ### Inside `dev.armadeus:armalib-lavaplayer-youtube`
 
 | Library | Version | Licence | Upstream |
 |---|---|---|---|
-| youtube-source (`v2`, `common`) | `dev.lavalink.youtube:2be8e542d3f6f178e048dca565892684c2e40177-SNAPSHOT` | MIT — Copyright (c) 2024 devoxin | https://github.com/lavalink-devs/youtube-source |
+| youtube-source (`v2`, `common`) | `dev.lavalink.youtube:v2:7e11ffa8e378047f92cf6f61306be769d3bddb80-SNAPSHOT`, `common:7e11ffa8e378047f92cf6f61306be769d3bddb80-SNAPSHOT` | MIT — Copyright (c) 2024 devoxin | https://github.com/lavalink-devs/youtube-source |
 | nanojson | `com.grack:nanojson:1.7` | Apache-2.0 | https://github.com/mmastrac/nanojson |
 
 ### Plain nested jars, and what this jar itself carries
